@@ -1,0 +1,129 @@
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "restorecheck"
+version = "0.0.0"
+description = "Prove that database backups can be restored: restore the latest backup into a throwaway PostgreSQL, check it and report."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Ruslan Hryshchenko" }]
+keywords = ["backup", "restore", "verification", "postgresql", "pg_dump", "prometheus", "disaster-recovery"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Environment :: Console",
+  "Intended Audience :: System Administrators",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Database",
+  "Topic :: System :: Archiving :: Backup",
+  "Topic :: System :: Monitoring",
+  "Typing :: Typed",
+]
+dependencies = [
+  "structlog>=26.1.0",
+  "typer>=0.29.3",
+]
+
+[project.urls]
+Homepage = "https://github.com/r671h/restorecheck"
+Repository = "https://github.com/r671h/restorecheck"
+Issues = "https://github.com/r671h/restorecheck/issues"
+
+[project.scripts]
+restorecheck = "restorecheck.cli:app"
+
+[dependency-groups]
+dev = [
+  "mypy>=2.4.1",
+  "pre-commit>=4.7.0",
+  "pytest>=9.2.0",
+  "pytest-cov>=7.1.0",
+  "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+  "E", "W",   # pycodestyle
+  "F",        # pyflakes
+  "I",        # isort
+  "B",        # bugbear
+  "UP",       # pyupgrade
+  "SIM",      # simplify
+  "C4",       # comprehensions
+  "RUF",      # ruff-specific
+  "S",        # bandit (security)
+  "BLE",      # blind except
+  "A",        # shadowing builtins
+  "N",        # naming
+  "PT",       # pytest style
+  "RET",      # return statements
+  "PIE",      # misc lints
+  "PL",       # pylint
+  "TRY",      # exception handling
+  "PTH",      # pathlib over os.path
+  "DTZ",      # timezone-aware datetimes
+  "T20",      # no print()
+  "ARG",      # unused arguments
+  "ERA",      # commented-out code
+  "G",        # logging format
+  "LOG",      # logging misuse
+]
+ignore = [
+  "TRY003",   # domain exceptions carry specific messages by design
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+  "S101",     # assert is how pytest checks
+  "S105",     # fake secrets are the inputs of redaction tests
+  "S106",
+  "S603",     # subprocess calls run the tool's own entry point with fixed arguments
+  "PLR2004",  # literal values in assertions are the expected results
+  "ARG",      # fixtures are often requested only for their side effects
+]
+# The module name is given by the project layout; stdlib logging is still imported as `logging`
+# because absolute imports never resolve to this module.
+"src/restorecheck/logging.py" = ["A005"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["restorecheck"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.mypy]
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib"]
+markers = [
+  "integration: uses real processes or services (installed CLI, Docker, PostgreSQL, MinIO); excluded from unit runs",
+]
+xfail_strict = true
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+source = ["restorecheck"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:"]
