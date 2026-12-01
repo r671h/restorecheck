@@ -24,6 +24,9 @@ reports it in a way that fits existing monitoring (Prometheus, alerts, chat noti
 | Version | `restorecheck version` | |
 
 Config file: `--config`, else `$RESTORECHECK_CONFIG`, else `./restorecheck.yaml`.
+`run`, `serve`, `validate-config` and `cleanup` also take `--log-level debug|info|warning|error`
+(`$RESTORECHECK_LOG_LEVEL`, default `info`) and `--log-format auto|json|console` (`$RESTORECHECK_LOG_FORMAT`,
+default `auto`). Options follow the command name: `restorecheck run --config FILE`.
 
 ### Exit codes (`run`)
 | Code | Meaning |
@@ -164,6 +167,10 @@ per target: backup ref (name, size, age), restore duration, warnings, assertions
 (`passed` | `failed` | `error`), error message.
 
 **Human output** (default on a TTY): a short table per target.
+
+**Logs** go to stderr, so stdout carries only the report. With `--log-format auto` they are JSON when stderr
+is not a terminal (containers, CI, cron) and human-readable console output when it is. Secret values (keys
+such as `password`, `token`, `dsn`) and passwords inside URLs are redacted before an event is written.
 
 **Prometheus metrics** (prefix `restorecheck_`, label `target`):
 | Metric | Type |

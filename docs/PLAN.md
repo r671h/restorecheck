@@ -4,10 +4,10 @@ Each phase has a prompt in `prompts/`. Tick a box only when its code, tests and 
 `make check` plus the integration tests pass.
 
 ## Phase 1: skeleton (prompt 01)
-- [ ] `uv` project, `src/restorecheck`, Typer CLI with `version` and stub commands
-- [ ] ruff, mypy strict, pytest with `integration` marker, pre-commit, Makefile
-- [ ] GitHub Actions CI: lint, types, unit tests on Python 3.12 and 3.13
-- [ ] LICENSE (Apache-2.0), README stub, SECURITY.md, CONTRIBUTING.md, .gitignore, .editorconfig
+- [x] `uv` project, `src/restorecheck`, Typer CLI with `version` and stub commands
+- [x] ruff, mypy strict, pytest with `integration` marker, pre-commit, Makefile
+- [x] GitHub Actions CI: lint, types, unit tests on Python 3.12 and 3.13
+- [x] LICENSE (Apache-2.0), README stub, SECURITY.md, CONTRIBUTING.md, .gitignore, .editorconfig
 
 ## Phase 2: configuration (prompt 02)
 - [ ] Pydantic models for the full config in SPEC §4, unknown keys rejected
