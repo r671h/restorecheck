@@ -1,0 +1,222 @@
+# restorecheck: specification
+
+## 1. Problem
+Backups are usually monitored by "the backup job exited 0". That proves the dump command ran, not that the
+backup can be restored or that it contains the data it should. Teams find out on the day they need it.
+
+`restorecheck` restores the latest backup into a throwaway database on a schedule, checks the result and
+reports it in a way that fits existing monitoring (Prometheus, alerts, chat notifications, CI exit codes).
+
+## 2. Users and scope
+- Admins and DevOps engineers of small and medium teams who back up PostgreSQL with `pg_dump` (scripts,
+  cron jobs, Kubernetes CronJobs, other tools that produce pg_dump files).
+- v0.x scope: **PostgreSQL logical backups** (`pg_dump` custom format `-Fc`, plain SQL `.sql`,
+  gzip-compressed plain SQL `.sql.gz`). Physical backups (pgBackRest, WAL-G) and MySQL are later (section 12).
+- Non-goals: making backups, storing backups, a web UI, multi-tenant SaaS.
+
+## 3. How it runs
+| Mode | Command | Use |
+|---|---|---|
+| One-shot | `restorecheck run [--target NAME] [--config FILE]` | cron, CI, Kubernetes CronJob; result as exit code |
+| Daemon | `restorecheck serve [--config FILE]` | long-running container with a built-in scheduler and `/metrics` |
+| Config check | `restorecheck validate-config [--config FILE]` | CI, before deploying a config |
+| Cleanup | `restorecheck cleanup` | removes leftover containers/volumes labelled `restorecheck.managed=true` |
+| Version | `restorecheck version` | |
+
+Config file: `--config`, else `$RESTORECHECK_CONFIG`, else `./restorecheck.yaml`.
+
+### Exit codes (`run`)
+| Code | Meaning |
+|---|---|
+| 0 | every selected target passed |
+| 1 | at least one target ran and failed a check (the backup is bad) |
+| 2 | configuration error (nothing ran) |
+| 3 | infrastructure error: the check could not be performed (Docker unreachable, S3 down, timeout). The backup may be fine; the verification is not. |
+If both 1 and 3 happen in one run, exit 1 (a proven bad backup is the more important signal).
+
+## 4. Configuration (YAML)
+```yaml
+version: 1
+
+defaults:
+  restore:
+    engine: docker
+    postgres_image: postgres:17-alpine
+    timeout: 30m
+    memory_limit: 1g
+    cpus: 1.0
+
+targets:
+  - name: shop-db
+    schedule: "0 4 * * *"            # used by `serve`; ignored by `run`
+    source:
+      type: s3
+      bucket: backups
+      prefix: shop/
+      pattern: "shop-*.dump"         # glob on the object name
+      endpoint_url: ${S3_ENDPOINT}   # optional, for MinIO / Hetzner / Wasabi
+      region: eu-central-1
+      # credentials: standard AWS env vars or ${VAR} here
+    format: auto                     # auto | custom | plain | plain-gzip
+    restore:
+      postgres_image: postgres:16-alpine
+      database: shop
+      roles: [shop_app, shop_readonly]   # created before restore so ownership/grants do not fail
+    assertions:
+      max_backup_age: 26h
+      min_backup_size: 10MB
+      max_size_drop_percent: 50        # vs. the previous successful run (needs state, section 7)
+      min_tables: 10
+      tables:
+        orders: { min_rows: 1000 }
+        customers: { min_rows: 100 }
+      freshness:
+        - table: orders
+          column: created_at
+          max_age: 48h
+      sql:
+        - name: no orphan order lines
+          query: "select count(*) = 0 from order_lines l left join orders o on o.id = l.order_id where o.id is null"
+
+  - name: wiki-db
+    source:
+      type: local
+      path: /backups/wiki
+      pattern: "*.sql.gz"
+    assertions:
+      min_tables: 5
+
+notifications:
+  on: failure                         # failure | always | change (only when the status flips)
+  telegram:
+    bot_token: ${TELEGRAM_BOT_TOKEN}
+    chat_id: ${TELEGRAM_CHAT_ID}
+  slack:
+    webhook_url: ${SLACK_WEBHOOK_URL}
+  webhook:
+    url: ${WEBHOOK_URL}               # POSTs the JSON report
+
+metrics:
+  listen: 0.0.0.0:9187                # serve mode
+  textfile: /var/lib/node_exporter/restorecheck.prom   # run mode, optional
+  pushgateway: ${PUSHGATEWAY_URL}     # run mode, optional
+
+state:
+  path: /var/lib/restorecheck/state.json   # optional; enables size-drop and change notifications
+
+report:
+  json_path: /var/lib/restorecheck/last-report.json   # optional
+```
+Rules:
+- `${VAR}` is replaced from the environment; a missing variable is a config error naming the variable
+  (not its value). `${VAR:-default}` is supported.
+- Durations: `30s`, `10m`, `26h`, `7d`. Sizes: `500KB`, `10MB`, `2GB` (1024-based).
+- Target names: `[a-z0-9-]+`, unique. Unknown keys are an error (typos must not pass silently).
+- `defaults` are merged into every target; the target wins.
+
+## 5. Sources
+Common interface: `latest() -> BackupRef(name, size, modified_at, location)` and
+`fetch(ref, dest_dir) -> Path`. Sources are read-only.
+- `local`: a directory; the newest file matching `pattern` by modification time. Follows no symlinks out of
+  the directory.
+- `s3`: newest object under `prefix` matching `pattern` by `LastModified`; streamed download; works with any
+  S3-compatible endpoint. Pagination for prefixes with more than 1000 objects.
+- Later: `restic`, `http`, `sftp` (section 12). Adding a source must not touch other modules.
+
+No matching backup is a **failed check** (exit 1), not an infrastructure error: "there is no backup" is the
+worst possible backup state.
+
+## 6. Restore engines
+Common interface: `restore(backup_file, format, options) -> RestoredDatabase` (a context manager that yields
+a connection DSN and always cleans up).
+- `docker` (default): starts `postgres_image` with a random password, label `restorecheck.managed=true`,
+  `restorecheck.run_id`, no published ports, memory/CPU limits, tmpfs or an anonymous volume. Waits for
+  readiness, creates the configured roles, then restores **inside that container** (`docker exec pg_restore` /
+  `psql`), so the client version always matches the server and the tool image needs no PostgreSQL client.
+  The tool reaches the database through the container network (or the container IP on Linux); document both
+  the "tool on the host" and "tool in a container with the Docker socket" setups.
+- `external`: restores into a PostgreSQL the user provides (`dsn: ${RESTORE_DSN}`), e.g. a sidecar in the same
+  Kubernetes pod. Uses `pg_restore`/`psql` from the tool image. Refuses to run on a non-empty database unless
+  `allow_non_empty: true`; drops and recreates the target database before each run only if
+  `recreate_database: true`.
+- Format `auto`: detect by magic bytes (`PGDMP` = custom; gzip magic = plain-gzip; otherwise plain SQL).
+- Restore errors: `pg_restore` warnings that are only about missing roles/extensions are recorded as warnings;
+  real errors fail the run. Exit status and stderr summary go into the report (stderr truncated, redacted).
+- The whole target (download + restore + checks) has a timeout; on timeout the container is removed and the
+  run is an infrastructure error.
+
+## 7. Checks (assertions)
+Each assertion yields `name, passed, observed value, expected, message`. All configured assertions run even if
+one fails (the report shows everything), except that nothing runs after a failed restore.
+Built-in:
+- `backup_found` (implicit), `restore_succeeded` (implicit)
+- `max_backup_age`, `min_backup_size`, `max_size_drop_percent` (needs state)
+- `min_tables` (user tables, excluding `pg_catalog` / `information_schema`)
+- `tables.<name>.min_rows` (exact `count(*)`; `estimate: true` uses `pg_class.reltuples` for huge tables)
+- `freshness`: `max(column)` not older than `max_age`
+- `sql`: a query returning one boolean (or one number interpreted as `> 0` = pass). Runs in a read-only
+  transaction with a statement timeout.
+State file (optional): last result and backup size per target, written atomically (temp file + rename).
+
+## 8. Outputs
+**JSON report** (stdout with `--output json`, and `report.json_path`): run id, tool version, start/end time,
+per target: backup ref (name, size, age), restore duration, warnings, assertions, status
+(`passed` | `failed` | `error`), error message.
+
+**Human output** (default on a TTY): a short table per target.
+
+**Prometheus metrics** (prefix `restorecheck_`, label `target`):
+| Metric | Type |
+|---|---|
+| `restorecheck_last_run_timestamp_seconds` | gauge |
+| `restorecheck_last_run_success` (1/0) | gauge |
+| `restorecheck_last_success_timestamp_seconds` | gauge |
+| `restorecheck_last_run_status{status}` (passed/failed/error, one-hot) | gauge |
+| `restorecheck_backup_age_seconds` | gauge |
+| `restorecheck_backup_size_bytes` | gauge |
+| `restorecheck_restore_duration_seconds` | gauge |
+| `restorecheck_run_duration_seconds` | histogram |
+| `restorecheck_assertion_success{assertion}` | gauge |
+| `restorecheck_runs_total{result}` | counter |
+| `restorecheck_build_info{version}` | gauge |
+`serve` exposes them on `metrics.listen`; `run` can write a node_exporter textfile (atomic write) and/or push
+to a Pushgateway.
+
+**Notifications**: Telegram, Slack (incoming webhook), generic webhook (JSON report). `on: failure | always |
+change`. Messages are short: target, status, the failed assertions, backup name and age. A notification
+failure is logged and counted (`restorecheck_notification_errors_total`) but never changes the exit code.
+
+## 9. Daemon mode (`serve`)
+- Built-in scheduler from each target's cron `schedule` (in `TZ`, default UTC). Targets without a schedule are
+  not run by `serve`.
+- One run per target at a time (a slow run is not started twice); a global `max_concurrent` (default 1)
+  because restores are heavy.
+- HTTP: `/metrics`, `/healthz` (process alive), `/readyz` (config loaded, Docker reachable when needed),
+  `POST /run/{target}` disabled unless `api.enable_trigger: true` with a bearer token.
+- Graceful shutdown on SIGTERM: stop scheduling, let a running restore finish up to a grace period, clean up.
+- On start: `cleanup` of leftovers from a previous crash.
+
+## 10. Distribution
+- **PyPI** package `restorecheck` (`pipx install restorecheck`).
+- **Container image** `ghcr.io/<owner>/restorecheck`: multi-arch (amd64, arm64), non-root user, read-only
+  root filesystem compatible, includes `pg_restore`/`psql` of the newest PostgreSQL major (needed by the
+  `external` engine), image size kept small. Signed with cosign (keyless), SBOM attached, scanned by Trivy.
+- **Helm chart** (OCI in GHCR): a CronJob per target (or one CronJob for all), PostgreSQL as a **native sidecar**
+  (init container with `restartPolicy: Always`, Kubernetes 1.29+) for the `external` engine, Secret
+  references for credentials, a ServiceMonitor and a PrometheusRule (optional), a Grafana dashboard ConfigMap.
+- **Examples**: Docker Compose demo (PostgreSQL + a backup cron + restorecheck serve + Prometheus + Grafana),
+  systemd timer, Kubernetes (kind) demo, GitHub Actions usage.
+- Monitoring bundle: Grafana dashboard JSON, Prometheus alert rules (backup too old, last run failed,
+  no successful run in 2 days, verification not running) with `promtool` unit tests.
+
+## 11. Quality bar
+- `mypy --strict`, ruff, unit + integration tests in CI; integration tests against PostgreSQL 14–17.
+- End-to-end test in CI: compose demo up, a good backup passes, a deliberately broken backup fails with exit 1
+  and the metric shows it.
+- Docs site (MkDocs Material on GitHub Pages): quick start in 5 minutes, configuration reference (generated
+  from the Pydantic model), deployment guides, metrics reference, FAQ, security notes.
+
+## 12. Later (not v0.x unless agreed)
+MySQL/MariaDB (`mysqldump`), pgBackRest and WAL-G physical restores with PITR target time, restic source,
+Kubernetes Job engine (no sidecar), comparison of restored row counts with the live database (opt-in, read-only
+connection), HTML report.
