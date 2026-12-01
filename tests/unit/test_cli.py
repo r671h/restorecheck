@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 from restorecheck.cli import app
 
-STUB_COMMANDS = ["run", "serve", "cleanup"]
+STUB_COMMANDS = ["run", "serve"]
 VALID_CONFIG = """\
 version: 1
 targets:
@@ -51,7 +51,7 @@ def test_version_prints_the_package_version(runner: CliRunner) -> None:
 def test_help_lists_every_command(runner: CliRunner) -> None:
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
-    for command in [*STUB_COMMANDS, "version"]:
+    for command in ["run", "serve", "validate-config", "schema", "cleanup", "version"]:
         assert command in _plain(result.stdout)
 
 

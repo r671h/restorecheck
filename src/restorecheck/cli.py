@@ -1,6 +1,6 @@
 """Command-line interface (SPEC §3).
 
-``version``, ``validate-config`` and ``schema`` work; ``run``, ``serve`` and ``cleanup`` are
+``version``, ``validate-config``, ``schema`` and ``cleanup`` work; ``run`` and ``serve`` are
 placeholders that exit with code 2 until they are implemented. Options shared by several commands
 are defined once as ``Annotated`` types and accepted after the command name, e.g.
 ``restorecheck run --config restorecheck.yaml``.
@@ -8,6 +8,7 @@ are defined once as ``Annotated`` types and accepted after the command name, e.g
 
 import json
 import os
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -23,8 +24,13 @@ from restorecheck.config import (
     config_json_schema,
     load_config,
 )
-from restorecheck.errors import ConfigError, ExitCode
+from restorecheck.config.units import parse_duration
+from restorecheck.errors import ConfigError, EngineError, ExitCode
 from restorecheck.logging import LogFormat, LogLevel, configure_logging
+from restorecheck.restore.cleanup import find_leftovers, remove_leftovers
+from restorecheck.restore.docker_engine import connect
+
+DOCKER_API_TIMEOUT = timedelta(seconds=60)
 
 DEFAULT_CONFIG_PATH = Path("restorecheck.yaml")
 
@@ -167,12 +173,45 @@ def _describe(target: Target) -> tuple[str, ...]:
 
 @app.command()
 def cleanup(
-    config: ConfigOption = DEFAULT_CONFIG_PATH,
+    older_than: Annotated[
+        str | None,
+        typer.Option(
+            "--older-than",
+            metavar="DURATION",
+            help="Only remove what is older than this, e.g. 1h; keeps restores that are running.",
+        ),
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="List what would be removed without removing it.")
+    ] = False,
     log_level: LogLevelOption = LogLevel.INFO,
     log_format: LogFormatOption = LogFormat.AUTO,
 ) -> None:
-    """Remove leftover containers and volumes labelled restorecheck.managed=true."""
-    _not_implemented("cleanup", log_level, log_format, config=str(config))
+    """Remove leftover containers, networks and volumes labelled restorecheck.managed=true."""
+    configure_logging(log_level, log_format)
+    try:
+        age = parse_duration(older_than) if older_than is not None else None
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--older-than") from None
+    try:
+        client = connect(DOCKER_API_TIMEOUT)
+        try:
+            leftovers = find_leftovers(client, now=datetime.now(UTC), older_than=age)
+            failures = [] if dry_run else remove_leftovers(client, leftovers)
+        finally:
+            client.close()
+    except EngineError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=exc.exit_code) from None
+    verb = "would remove" if dry_run else "removed"
+    for item in leftovers:
+        typer.echo(f"{verb} {item.kind} {item.name}")
+    if not leftovers:
+        typer.echo("nothing to clean up")
+    for failure in failures:
+        typer.echo(failure, err=True)
+    if failures:
+        raise typer.Exit(code=ExitCode.INFRASTRUCTURE_ERROR)
 
 
 @app.command()
