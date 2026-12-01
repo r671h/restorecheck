@@ -62,8 +62,8 @@ jobs:
   integration:
     name: Integration tests
     runs-on: ubuntu-latest
-    # Starts real containers (S3 server, later PostgreSQL); the runner provides Docker.
-    timeout-minutes: 20
+    # Starts real containers (S3 server, PostgreSQL 14-19); the runner provides Docker.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
