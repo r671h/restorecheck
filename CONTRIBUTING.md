@@ -9,7 +9,8 @@ that changes behaviour described in the spec.
 - Python 3.12 or newer
 - [uv](https://docs.astral.sh/uv/)
 - GNU make (on Windows, for example: `winget install ezwinports.make`)
-- Docker, for the integration tests
+- Docker, for the integration tests. The S3 tests run MinIO from `cgr.dev/chainguard/minio:latest`;
+  set `RESTORECHECK_TEST_S3_IMAGE` to use another S3-compatible image.
 
 ## Setup
 

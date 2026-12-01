@@ -148,16 +148,29 @@ Defaults and keys not shown in the example:
   must be at least 16 characters when the trigger is enabled (§9).
 
 ## 5. Sources
-Common interface: `latest() -> BackupRef(name, size, modified_at, location)` and
+Common interface: `latest() -> BackupRef(name, size, modified_at, location) | NoBackupFound` and
 `fetch(ref, dest_dir) -> Path`. Sources are read-only.
-- `local`: a directory; the newest file matching `pattern` by modification time. Follows no symlinks out of
-  the directory.
-- `s3`: newest object under `prefix` matching `pattern` by `LastModified`; streamed download; works with any
-  S3-compatible endpoint. Pagination for prefixes with more than 1000 objects.
+- `local`: a directory; the newest regular file whose name matches `pattern` by modification time (not
+  recursive). Symlinks are followed only if they resolve inside the directory; others are ignored with a
+  warning. `fetch` copies the file into the run directory, or with `in_place: true` uses it where it is.
+  A missing or unreadable directory is an infrastructure error (exit 3).
+- `s3`: newest object under `prefix` whose key, relative to the prefix, matches `pattern`, by
+  `LastModified`; keys ending in `/` are ignored. Pagination for prefixes with more than 1000 objects;
+  streamed download. Works with any S3-compatible endpoint (path-style addressing when `endpoint_url` is
+  set). Credentials from the source config or the standard AWS chain. Timeouts: connect 10 s, read 60 s;
+  up to 5 attempts with standard retries. Only `ListObjectsV2` and `GetObject` are called.
+- Patterns are shell globs, case-sensitive; `*`, `?` and `[...]` never match `/`, so `*.dump` does not
+  reach into sub-folders. When several backups have the same modification time, the greatest name wins
+  (timestamped names sort by time; S3 times have whole-second precision).
+- `fetch` checks that the backup did not change since it was listed (size and time for local files; size and
+  an `If-Unmodified-Since` condition for S3). A changed backup, typically one still being written, is an
+  infrastructure error (exit 3): the next run verifies the finished file. Files are created with mode 0600
+  inside the private run directory (0700), which the caller removes after the run, also on failure.
 - Later: `restic`, `http`, `sftp` (section 12). Adding a source must not touch other modules.
 
 No matching backup is a **failed check** (exit 1), not an infrastructure error: "there is no backup" is the
-worst possible backup state.
+worst possible backup state. Sources report it as the `NoBackupFound` result, not as an exception. Source
+errors never contain credentials or endpoint URLs.
 
 ## 6. Restore engines
 Common interface: `restore(backup_file, format, options) -> RestoredDatabase` (a context manager that yields

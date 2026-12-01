@@ -17,9 +17,9 @@ Each phase has a prompt in `prompts/`. Tick a box only when its code, tests and 
 - [x] `examples/restorecheck.yaml`, JSON Schema export (`restorecheck schema`)
 
 ## Phase 3: sources (prompt 03)
-- [ ] `BackupSource` protocol, `local` source, `s3` source (pagination, streaming, custom endpoint)
-- [ ] "no backup found" handled as a failed check
-- [ ] unit tests + integration tests with MinIO
+- [x] `BackupSource` protocol, `local` source, `s3` source (pagination, streaming, custom endpoint)
+- [x] "no backup found" handled as a failed check
+- [x] unit tests + integration tests with MinIO
 
 ## Phase 4: docker restore engine (prompt 04)
 - [ ] format detection by magic bytes
