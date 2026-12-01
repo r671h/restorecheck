@@ -49,7 +49,8 @@ class InfrastructureError(RestorecheckError):
 class SourceError(InfrastructureError):
     """The backup source could not be read: S3 unreachable, access denied, unreadable directory.
 
-    A source that is readable but holds no matching backup raises `BackupNotFound` instead.
+    A source that is readable but holds no matching backup is not an error: it returns
+    ``restorecheck.sources.NoBackupFound``, which fails the ``backup_found`` check (exit 1).
     """
 
 
@@ -69,14 +70,6 @@ class CheckFailed(RestorecheckError):  # noqa: N818
     """A check ran and failed: the backup is proven bad."""
 
     exit_code = ExitCode.CHECK_FAILED
-
-
-class BackupNotFound(CheckFailed):
-    """No backup matches the source pattern.
-
-    This is a failed check, not an infrastructure error: "there is no backup" is the worst possible
-    backup state (SPEC §5).
-    """
 
 
 class RestoreError(CheckFailed):

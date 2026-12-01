@@ -1,7 +1,6 @@
 import pytest
 
 from restorecheck.errors import (
-    BackupNotFound,
     CheckFailed,
     ConfigError,
     EngineError,
@@ -30,7 +29,6 @@ def test_exit_code_values_match_spec() -> None:
     [
         (ConfigError("unknown key targets[0].sorce"), ExitCode.CONFIG_ERROR),
         (CheckFailed("min_tables: 3 < 10"), ExitCode.CHECK_FAILED),
-        (BackupNotFound("no object matches shop-*.dump"), ExitCode.CHECK_FAILED),
         (RestoreError("pg_restore: invalid input file"), ExitCode.CHECK_FAILED),
         (InfrastructureError("unexpected state"), ExitCode.INFRASTRUCTURE_ERROR),
         (SourceError("S3 access denied"), ExitCode.INFRASTRUCTURE_ERROR),
@@ -48,11 +46,9 @@ def test_unexpected_exception_means_verification_was_not_performed() -> None:
     assert exit_code_for(ValueError("bug")) is ExitCode.INFRASTRUCTURE_ERROR
 
 
-def test_missing_backup_and_bad_restore_are_check_failures_not_infrastructure() -> None:
-    # A missing or unrestorable backup is proof of a bad backup, never "could not verify".
-    assert issubclass(BackupNotFound, CheckFailed)
+def test_bad_restore_is_a_check_failure_not_infrastructure() -> None:
+    # An unrestorable backup is proof of a bad backup, never "could not verify".
     assert issubclass(RestoreError, CheckFailed)
-    assert not issubclass(BackupNotFound, InfrastructureError)
     assert not issubclass(RestoreError, InfrastructureError)
 
 

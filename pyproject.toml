@@ -26,6 +26,7 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
+  "boto3>=1.44.17",
   "croniter>=7.0.0",
   "pydantic>=2.14.4",
   "pyyaml>=6.0.4",
@@ -43,11 +44,13 @@ restorecheck = "restorecheck.cli:app"
 
 [dependency-groups]
 dev = [
+  "boto3-stubs[s3]>=1.44.16",
   "mypy>=2.4.1",
   "pre-commit>=4.7.0",
   "pytest>=9.2.0",
   "pytest-cov>=7.1.0",
   "ruff>=0.17.6",
+  "testcontainers>=4.15.0",
   "types-croniter>=6.2.4.20261122",
   "types-pyyaml>=6.0.12.20261122",
 ]
