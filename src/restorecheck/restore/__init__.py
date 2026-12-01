@@ -6,7 +6,23 @@ resource limits and no published ports. The ``external`` engine restores into a 
 provides and refuses to touch one that is not empty.
 """
 
+from typing import assert_never
+
+from restorecheck.config import DockerRestore, ExternalRestore
+from restorecheck.errors import EngineError
 from restorecheck.restore.base import RestoredDatabase, RestoreEngine
 from restorecheck.restore.docker_engine import DockerEngine
 
-__all__ = ["DockerEngine", "RestoreEngine", "RestoredDatabase"]
+
+def open_engine(config: DockerRestore | ExternalRestore) -> RestoreEngine:
+    """The engine described by ``config``, so callers never import a concrete engine."""
+    match config:
+        case DockerRestore():
+            return DockerEngine(config)
+        case ExternalRestore():
+            raise EngineError("the external restore engine is not available yet")
+        case _:
+            assert_never(config)
+
+
+__all__ = ["DockerEngine", "RestoreEngine", "RestoredDatabase", "open_engine"]

@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 from restorecheck.cli import app
 
-STUB_COMMANDS = ["run", "serve"]
+STUB_COMMANDS = ["serve"]
 VALID_CONFIG = """\
 version: 1
 targets:
@@ -72,23 +72,13 @@ def test_unimplemented_commands_exit_2(runner: CliRunner, command: str) -> None:
 def test_shared_options_are_accepted_after_the_command(runner: CliRunner) -> None:
     result = runner.invoke(
         app,
-        [
-            "run",
-            "--config",
-            "custom.yaml",
-            "--target",
-            "shop-db",
-            "--log-level",
-            "debug",
-            "--log-format",
-            "json",
-        ],
+        ["serve", "--config", "custom.yaml", "--log-level", "debug", "--log-format", "json"],
     )
     assert result.exit_code == 2
     log_line, message = result.stderr.splitlines()
     event = json.loads(log_line)
-    assert (event["command"], event["config"], event["target"]) == ("run", "custom.yaml", "shop-db")
-    assert message == "run: not implemented yet"
+    assert (event["command"], event["config"]) == ("serve", "custom.yaml")
+    assert message == "serve: not implemented yet"
 
 
 def test_options_fall_back_to_environment_variables(runner: CliRunner) -> None:

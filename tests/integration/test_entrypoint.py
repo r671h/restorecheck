@@ -44,7 +44,7 @@ def test_python_module_prints_version() -> None:
 
 def test_console_script_reports_unimplemented_command(console_script: str) -> None:
     result = subprocess.run(
-        [console_script, "run"], capture_output=True, text=True, check=False, timeout=60
+        [console_script, "serve"], capture_output=True, text=True, check=False, timeout=60
     )
     assert result.returncode == 2
-    assert "run: not implemented yet" in result.stderr
+    assert "serve: not implemented yet" in result.stderr

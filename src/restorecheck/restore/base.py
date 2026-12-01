@@ -41,9 +41,17 @@ class RestoreEngine(Protocol):
     """Restores a backup file into a database that exists only for one run."""
 
     def restore(
-        self, backup: Path, *, backup_format: BackupFormat, target: str, run_id: str
+        self,
+        backup: Path,
+        *,
+        backup_format: BackupFormat,
+        target: str,
+        run_id: str,
+        timeout: timedelta | None = None,
     ) -> AbstractContextManager[RestoredDatabase]:
         """Restore ``backup`` and yield the database; everything is removed when the context ends.
+
+        ``timeout`` shortens the configured timeout, e.g. by the time the download took.
 
         Raises `RestoreError` when the backup itself cannot be restored (exit 1), `EngineError`
         when the restore environment fails and `RunTimeoutError` when the timeout expires (exit 3).

@@ -299,10 +299,17 @@ class DockerEngine:
 
     @contextmanager
     def restore(
-        self, backup: Path, *, backup_format: BackupFormat, target: str, run_id: str
+        self,
+        backup: Path,
+        *,
+        backup_format: BackupFormat,
+        target: str,
+        run_id: str,
+        timeout: timedelta | None = None,
     ) -> Iterator[RestoredDatabase]:
         resolved = resolve_format(backup, backup_format)
-        timeout = self._config.timeout
+        # The caller passes what is left of restore.timeout after the download.
+        timeout = min(timeout, self._config.timeout) if timeout else self._config.timeout
         started = self._clock()
         client = self._client_factory(timeout + API_TIMEOUT_MARGIN)
         resources = _Resources()

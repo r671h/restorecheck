@@ -1,21 +1,24 @@
 """Command-line interface (SPEC §3).
 
-``version``, ``validate-config``, ``schema`` and ``cleanup`` work; ``run`` and ``serve`` are
-placeholders that exit with code 2 until they are implemented. Options shared by several commands
-are defined once as ``Annotated`` types and accepted after the command name, e.g.
-``restorecheck run --config restorecheck.yaml``.
+``serve`` is a placeholder that exits with code 2 until it is implemented; every other command
+works. Options shared by several commands are defined once as ``Annotated`` types and accepted
+after the command name, e.g. ``restorecheck run --config restorecheck.yaml``.
 """
 
 import json
 import os
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, NoReturn
 
 import structlog
 import typer
+from rich.console import Console
 
 from restorecheck import __version__
+from restorecheck.clock import SystemClock
 from restorecheck.config import (
     DockerRestore,
     LocalSource,
@@ -27,8 +30,11 @@ from restorecheck.config import (
 from restorecheck.config.units import parse_duration
 from restorecheck.errors import ConfigError, EngineError, ExitCode
 from restorecheck.logging import LogFormat, LogLevel, configure_logging
+from restorecheck.report import render_table, to_json
 from restorecheck.restore.cleanup import find_leftovers, remove_leftovers
 from restorecheck.restore.docker_engine import connect
+from restorecheck.runner import Runner
+from restorecheck.state import StateStore
 
 DOCKER_API_TIMEOUT = timedelta(seconds=60)
 
@@ -72,9 +78,16 @@ LogFormatOption = Annotated[
     ),
 ]
 TargetOption = Annotated[
-    str | None,
-    typer.Option("--target", "-t", metavar="NAME", help="Run only this target."),
+    list[str] | None,
+    typer.Option(
+        "--target", "-t", metavar="NAME", help="Run only this target; repeat for several."
+    ),
 ]
+
+
+class OutputFormat(StrEnum):
+    TABLE = "table"
+    JSON = "json"
 
 
 def _not_implemented(
@@ -94,11 +107,46 @@ def _not_implemented(
 def run(
     config: ConfigOption = DEFAULT_CONFIG_PATH,
     target: TargetOption = None,
+    output: Annotated[
+        OutputFormat,
+        typer.Option("--output", "-o", case_sensitive=False, help="Report format on stdout."),
+    ] = OutputFormat.TABLE,
+    fail_fast: Annotated[
+        bool, typer.Option("--fail-fast", help="Stop after the first target that does not pass.")
+    ] = False,
     log_level: LogLevelOption = LogLevel.INFO,
     log_format: LogFormatOption = LogFormat.AUTO,
 ) -> None:
-    """Verify the latest backup of each target once and exit with the result."""
-    _not_implemented("run", log_level, log_format, config=str(config), target=target)
+    """Verify the latest backup of each target once and exit with the result.
+
+    Exit codes: 0 all passed, 1 a backup is bad, 2 configuration error, 3 could not verify.
+    """
+    configure_logging(log_level, log_format)
+    try:
+        loaded = load_config(config, os.environ)
+        targets = select_targets(loaded, target or [])
+    except ConfigError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=exc.exit_code) from None
+    state = StateStore.load(Path(loaded.state.path)) if loaded.state else StateStore.disabled()
+    result = Runner(clock=SystemClock(), state=state).run(targets, fail_fast=fail_fast)
+    if output is OutputFormat.JSON:
+        typer.echo(json.dumps(to_json(result), indent=2))
+    else:
+        render_table(result, Console())
+    raise typer.Exit(code=result.exit_code)
+
+
+def select_targets(config: RestorecheckConfig, names: Sequence[str]) -> list[Target]:
+    """The named targets in configuration order, or all of them when no name is given."""
+    if not names:
+        return list(config.targets)
+    known = {target.name for target in config.targets}
+    unknown = sorted(set(names) - known)
+    if unknown:
+        msg = f"unknown target: {', '.join(unknown)} (configured: {', '.join(sorted(known))})"
+        raise ConfigError(msg)
+    return [target for target in config.targets if target.name in names]
 
 
 @app.command()
