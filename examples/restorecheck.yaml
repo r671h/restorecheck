@@ -1,0 +1,70 @@
+version: 1
+
+defaults:
+  restore:
+    engine: docker
+    postgres_image: postgres:17-alpine
+    timeout: 30m
+    memory_limit: 1g
+    cpus: 1.0
+
+targets:
+  - name: shop-db
+    schedule: "0 4 * * *"            # used by `serve`; ignored by `run`
+    source:
+      type: s3
+      bucket: backups
+      prefix: shop/
+      pattern: "shop-*.dump"         # glob on the object name
+      endpoint_url: ${S3_ENDPOINT}   # optional, for MinIO / Hetzner / Wasabi
+      region: eu-central-1
+      # credentials: standard AWS env vars or ${VAR} here
+    format: auto                     # auto | custom | plain | plain-gzip
+    restore:
+      postgres_image: postgres:16-alpine
+      database: shop
+      roles: [shop_app, shop_readonly]   # created before restore so ownership/grants do not fail
+    assertions:
+      max_backup_age: 26h
+      min_backup_size: 10MB
+      max_size_drop_percent: 50        # vs. the previous successful run (needs state, section 7)
+      min_tables: 10
+      tables:
+        orders: { min_rows: 1000 }
+        customers: { min_rows: 100 }
+      freshness:
+        - table: orders
+          column: created_at
+          max_age: 48h
+      sql:
+        - name: no orphan order lines
+          query: "select count(*) = 0 from order_lines l left join orders o on o.id = l.order_id where o.id is null"
+
+  - name: wiki-db
+    source:
+      type: local
+      path: /backups/wiki
+      pattern: "*.sql.gz"
+    assertions:
+      min_tables: 5
+
+notifications:
+  on: failure                         # failure | always | change (only when the status flips)
+  telegram:
+    bot_token: ${TELEGRAM_BOT_TOKEN}
+    chat_id: ${TELEGRAM_CHAT_ID}
+  slack:
+    webhook_url: ${SLACK_WEBHOOK_URL}
+  webhook:
+    url: ${WEBHOOK_URL}               # POSTs the JSON report
+
+metrics:
+  listen: 0.0.0.0:9187                # serve mode
+  textfile: /var/lib/node_exporter/restorecheck.prom   # run mode, optional
+  pushgateway: ${PUSHGATEWAY_URL}     # run mode, optional
+
+state:
+  path: /var/lib/restorecheck/state.json   # optional; enables size-drop and change notifications
+
+report:
+  json_path: /var/lib/restorecheck/last-report.json   # optional
