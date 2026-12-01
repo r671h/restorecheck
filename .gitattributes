@@ -1,0 +1,7 @@
+# Store and check out text files with LF everywhere, including Windows working copies,
+# so files copied into Linux containers and CI runners behave the same.
+* text=auto eol=lf
+
+*.png binary
+*.gif binary
+*.ico binary
