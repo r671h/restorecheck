@@ -1051,6 +1051,7 @@ source = { editable = "." }
 dependencies = [
     { name = "boto3" },
     { name = "croniter" },
+    { name = "docker" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "structlog" },
@@ -1067,6 +1068,7 @@ dev = [
     { name = "ruff" },
     { name = "testcontainers" },
     { name = "types-croniter" },
+    { name = "types-docker" },
     { name = "types-pyyaml" },
 ]
 
@@ -1074,6 +1076,7 @@ dev = [
 requires-dist = [
     { name = "boto3", specifier = ">=1.44.17" },
     { name = "croniter", specifier = ">=7.0.0" },
+    { name = "docker", specifier = ">=7.2.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pyyaml", specifier = ">=6.0.4" },
     { name = "structlog", specifier = ">=26.1.0" },
@@ -1090,6 +1093,7 @@ dev = [
     { name = "ruff", specifier = ">=0.17.6" },
     { name = "testcontainers", specifier = ">=4.15.0" },
     { name = "types-croniter", specifier = ">=6.2.4.20261122" },
+    { name = "types-docker", specifier = ">=7.2.0.20261122" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261122" },
 ]
 
@@ -1209,6 +1213,19 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/87/93/84d343920c1182146307cdf83dba7f5e00a1d7f9b1771bc04cd9f74abaa6/types_croniter-6.2.4.20261122.tar.gz", hash = "sha256:c777dcde6a783dcc3b7959bf3b4e3ea3689dfa2da389270ff9879221b02c2bd0", size = 12452, upload-time = "2026-11-22T08:57:52.647Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/81/7e/956400200b46ebe562259ba0c5bb177a8287d6d64100fdb7a25d06c8f873/types_croniter-6.2.4.20261122-py3-none-any.whl", hash = "sha256:0f6231c362bcc1b28f2543a4f5e1d3839b6a814a71d6d3226f39deb8f5fdcfea", size = 9800, upload-time = "2026-11-22T08:57:51.901Z" },
+]
+
+[[package]]
+name = "types-docker"
+version = "7.2.0.20261122"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "requests" },
+    { name = "urllib3" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e5/4c/b192c2d36ff0d6436f6e81b73d486d7829c7e521492746358fdee2ac9b44/types_docker-7.2.0.20261122.tar.gz", hash = "sha256:69a7f1910c3cffb4ddf7fb3165bad6141058b03ec2679c73b56cd961e7772db7", size = 37518, upload-time = "2026-11-22T09:01:20.065Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/96/0b/475485b9f2ce5992bf57c5c02cc32c20b48943922c4ecda2b6d1dfb1f8d9/types_docker-7.2.0.20261122-py3-none-any.whl", hash = "sha256:5f2b9c12c67570118b3083610e27db067fc88a9f484244f72ba5bd4e45d8184f", size = 51464, upload-time = "2026-11-22T09:01:19.168Z" },
 ]
 
 [[package]]

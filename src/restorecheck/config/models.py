@@ -214,6 +214,9 @@ class DockerRestore(_Model):
     cpus: float = Field(default=1.0, gt=0)
     database: Identifier = "restorecheck"
     roles: tuple[Identifier, ...] = ()
+    # Ownership is restored by default: the configured roles exist before the restore, and a
+    # missing role only produces a warning.
+    no_owner: bool = False
     tmpfs: bool = True
 
 
@@ -224,6 +227,7 @@ class ExternalRestore(_Model):
     dsn: Secret
     timeout: Duration = timedelta(minutes=30)
     roles: tuple[Identifier, ...] = ()
+    no_owner: bool = False
     allow_non_empty: bool = False
     recreate_database: bool = False
 

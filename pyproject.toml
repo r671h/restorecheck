@@ -28,6 +28,7 @@ classifiers = [
 dependencies = [
   "boto3>=1.44.17",
   "croniter>=7.0.0",
+  "docker>=7.2.0",
   "pydantic>=2.14.4",
   "pyyaml>=6.0.4",
   "structlog>=26.1.0",
@@ -52,6 +53,7 @@ dev = [
   "ruff>=0.17.6",
   "testcontainers>=4.15.0",
   "types-croniter>=6.2.4.20261122",
+  "types-docker>=7.2.0.20261122",
   "types-pyyaml>=6.0.12.20261122",
 ]
 
@@ -99,6 +101,8 @@ ignore = [
   "S603",     # subprocess calls run the tool's own entry point with fixed arguments
   "PLR2004",  # literal values in assertions are the expected results
   "ARG",      # fixtures are often requested only for their side effects
+  "PLR0913",  # pytest passes fixtures and parameters as arguments
+  "PLR0917",
 ]
 # The module name is given by the project layout; stdlib logging is still imported as `logging`
 # because absolute imports never resolve to this module.
