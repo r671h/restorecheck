@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Final
 
-from restorecheck.logging import redact_text
+from restorecheck.logging import mask_values, redact_text
 
 _SQL_ERROR: Final = re.compile(r"\b(?:ERROR|FATAL|PANIC):\s+(?P<message>.+)$")
 # Failures of the tools themselves rather than of an SQL statement.
@@ -36,7 +36,6 @@ _BENIGN: Final = tuple(
         r"^unrecognized configuration parameter",
     )
 )
-_QUOTED: Final = re.compile(r"\"[^\"]*\"|'[^']*'")
 MAX_MESSAGES: Final = 10
 MAX_MESSAGE_LENGTH: Final = 300
 
@@ -76,7 +75,7 @@ def classify(stderr: str, exit_code: int) -> Classification:
 def _mask(message: str) -> str:
     # Error messages can echo values from the dump ('invalid input syntax for type integer:
     # "abc"'), so every quoted fragment is replaced.
-    return _clean(_QUOTED.sub(lambda match: f"{match.group(0)[0]}…{match.group(0)[0]}", message))
+    return _clean(mask_values(message))
 
 
 def _clean(message: str) -> str:

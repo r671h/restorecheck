@@ -29,8 +29,10 @@ dependencies = [
   "boto3>=1.44.17",
   "croniter>=7.0.0",
   "docker>=7.2.0",
+  "psycopg[binary]>=3.3.9",
   "pydantic>=2.14.4",
   "pyyaml>=6.0.4",
+  "rich>=15.0.0",
   "structlog>=26.1.0",
   "typer>=0.29.3",
 ]
@@ -109,6 +111,8 @@ ignore = [
 "src/restorecheck/logging.py" = ["A005"]
 # Pydantic turns only ValueError (not TypeError) into a validation error.
 "src/restorecheck/config/**" = ["TRY004"]
+# Every command-line option of a command is a parameter of its function.
+"src/restorecheck/cli.py" = ["PLR0913", "PLR0917"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["restorecheck"]

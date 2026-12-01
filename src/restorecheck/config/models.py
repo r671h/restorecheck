@@ -276,6 +276,8 @@ class Assertions(_Model):
     tables: dict[TableName, TableAssertion] = Field(default_factory=dict)
     freshness: tuple[FreshnessAssertion, ...] = ()
     sql: tuple[SqlAssertion, ...] = ()
+    # Limit for every query a check runs against the restored database.
+    statement_timeout: Duration = timedelta(minutes=5)
 
     @field_validator("sql")
     @classmethod

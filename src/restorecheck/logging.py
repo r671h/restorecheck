@@ -56,12 +56,22 @@ _SECRET_KEY: Final = re.compile(
 _URL_PASSWORD: Final = re.compile(r"(?P<prefix>\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@]*):[^\s/]*@")
 # libpq keyword DSNs: "host=db password=secret".
 _KEYWORD_PASSWORD: Final = re.compile(r"(?P<key>\b(?:password|passwd|pwd)\s*=\s*)[^\s'\"]+", re.I)
+_QUOTED: Final = re.compile(r"\"[^\"]*\"|'[^']*'")
 
 
 def redact_text(text: str) -> str:
     """Remove passwords from URLs and keyword DSNs in ``text``."""
     text = _URL_PASSWORD.sub(rf"\g<prefix>:{REDACTED}@", text)
     return _KEYWORD_PASSWORD.sub(rf"\g<key>{REDACTED}", text)
+
+
+def mask_values(text: str) -> str:
+    """Replace every quoted fragment, e.g. in a database error message, with ``"…"``.
+
+    PostgreSQL errors echo values (``invalid input syntax for type integer: "4111"``); masking them
+    keeps restored data out of reports and notifications.
+    """
+    return redact_text(_QUOTED.sub(lambda match: f"{match.group(0)[0]}…{match.group(0)[0]}", text))
 
 
 def _is_secret_key(key: str) -> bool:
