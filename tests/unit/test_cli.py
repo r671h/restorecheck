@@ -1,4 +1,5 @@
 import json
+import re
 import runpy
 import sys
 from importlib.metadata import version
@@ -9,6 +10,17 @@ from typer.testing import CliRunner
 from restorecheck.cli import app
 
 STUB_COMMANDS = ["run", "serve", "validate-config", "cleanup"]
+_ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _plain(text: str) -> str:
+    """Drop terminal styling.
+
+    Typer renders help and usage errors through Rich, which emits ANSI styles even into a pipe when
+    GITHUB_ACTIONS, FORCE_COLOR or PY_COLORS is set; "--log-format" then arrives split into styled
+    pieces.
+    """
+    return _ANSI_STYLE.sub("", text)
 
 
 @pytest.fixture
@@ -26,13 +38,13 @@ def test_help_lists_every_command(runner: CliRunner) -> None:
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
     for command in [*STUB_COMMANDS, "version"]:
-        assert command in result.stdout
+        assert command in _plain(result.stdout)
 
 
 def test_no_arguments_shows_help_as_a_usage_error(runner: CliRunner) -> None:
     result = runner.invoke(app, [])
     assert result.exit_code == 2
-    assert "Usage" in result.output
+    assert "Usage" in _plain(result.output)
 
 
 @pytest.mark.parametrize("command", STUB_COMMANDS)
@@ -86,7 +98,7 @@ def test_invalid_log_format_is_a_usage_error(runner: CliRunner) -> None:
     result = runner.invoke(app, ["run", "--log-format", "xml"])
     assert result.exit_code == 2
     assert "not implemented yet" not in result.stderr
-    assert "--log-format" in result.stderr
+    assert "--log-format" in _plain(result.stderr)
 
 
 def test_python_dash_m_runs_the_cli(
