@@ -7,7 +7,6 @@ local runs.
 
 import gzip
 import os
-import sys
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -21,9 +20,9 @@ from docker import DockerClient
 from docker.models.containers import Container
 
 from restorecheck.config import DockerRestore
-from restorecheck.errors import RestoreError, RunTimeoutError
+from restorecheck.errors import EngineError, RestoreError, RunTimeoutError
 from restorecheck.restore import DockerEngine, RestoredDatabase
-from restorecheck.restore.access import RunNetwork
+from restorecheck.restore.access import Access, RunNetwork, detect_access
 from restorecheck.restore.cleanup import find_leftovers, remove_leftovers
 
 pytestmark = pytest.mark.integration
@@ -45,7 +44,22 @@ ALTER TABLE orders OWNER TO shop_app;
 ALTER TABLE customers OWNER TO shop_app;
 """
 # The engine reaches the database at its container IP only where the host can route to it.
-ACCESS = RunNetwork(verify=sys.platform == "linux")
+
+
+def _access() -> Access:
+    """How these tests reach restored databases: as restorecheck would, or, on a host where that
+    is impossible (Docker Desktop), on a run network without the reachability check; the tests
+    then inspect the database through docker exec only."""
+    client = docker.from_env(timeout=30)
+    try:
+        return detect_access(client)
+    except EngineError:
+        return RunNetwork(verify=False)
+    finally:
+        client.close()
+
+
+ACCESS = _access()
 
 
 @dataclass(frozen=True)
