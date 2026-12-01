@@ -29,10 +29,10 @@ Each phase has a prompt in `prompts/`. Tick a box only when its code, tests and 
 - [x] integration tests: custom/plain/gzip dumps on PostgreSQL 14–19, corrupt and empty dumps
 
 ## Phase 5: checks and `run` (prompt 05)
-- [ ] all built-in assertions, SQL assertions in a read-only transaction with statement timeout
-- [ ] state file (atomic), size-drop check
-- [ ] run orchestration, run id, exit codes from SPEC §3
-- [ ] human table output and `--output json`
+- [x] all built-in assertions, SQL assertions in a read-only transaction with statement timeout
+- [x] state file (atomic), size-drop check
+- [x] run orchestration, run id, exit codes from SPEC §3
+- [x] human table output and `--output json`
 
 ## Phase 6: outputs (prompt 06)
 - [ ] JSON report file

@@ -17,7 +17,7 @@ reports it in a way that fits existing monitoring (Prometheus, alerts, chat noti
 ## 3. How it runs
 | Mode | Command | Use |
 |---|---|---|
-| One-shot | `restorecheck run [--target NAME] [--config FILE]` | cron, CI, Kubernetes CronJob; result as exit code |
+| One-shot | `restorecheck run [--target NAME]... [--output table\|json] [--fail-fast] [--config FILE]` | cron, CI, Kubernetes CronJob; result as exit code. `--target` repeats; an unknown name is a configuration error (exit 2). `--fail-fast` stops after the first target that does not pass. The report goes to stdout, logs to stderr |
 | Daemon | `restorecheck serve [--config FILE]` | long-running container with a built-in scheduler and `/metrics` |
 | Config check | `restorecheck validate-config [--config FILE]` | CI, before deploying a config; prints a short summary of the targets |
 | Config schema | `restorecheck schema` | prints the JSON Schema of the config file for editors and linters |
@@ -144,6 +144,7 @@ Defaults and keys not shown in the example:
 - `local` source: `in_place: false` (read the file where it is instead of copying it).
 - `s3` source: `access_key_id`, `secret_access_key` (set together), `session_token`.
 - `assertions.tables.<name>.estimate: false` (§7); table names may carry a schema (`public.orders`).
+- `assertions.statement_timeout: 5m`: limit for every query a check runs (§7).
 - `notifications.webhook.secret`: HMAC key for signing the webhook body (§8).
 - `serve: {max_concurrent: 1, shutdown_grace: 5m}` and `api: {enable_trigger: false, token}`; the token
   must be at least 16 characters when the trigger is enabled (§9).
@@ -218,17 +219,34 @@ a connection DSN and always cleans up).
   Ctrl+C); what a killed process leaves behind, `restorecheck cleanup` removes.
 
 ## 7. Checks (assertions)
-Each assertion yields `name, passed, observed value, expected, message`. All configured assertions run even if
-one fails (the report shows everything), except that nothing runs after a failed restore.
-Built-in:
+Each assertion yields `name, status, observed value, expected, message`, where status is `passed`, `failed`
+(the backup does not meet it) or `error` (it could not be evaluated: statement timeout, lost connection, a broken
+SQL assertion). All configured assertions run even if one fails (the report shows everything), except that no
+database check runs after a failed restore; the backup checks are evaluated before the restore and stay in the
+report. A target is `failed` (exit 1) if any assertion failed, else `error` (exit 3) if any assertion errored or the
+target could not be verified (source, Docker, timeout), else `passed`. Targets run one after another; one target
+never stops the others unless `--fail-fast` is given.
+Built-in, with the names used in reports and metrics:
 - `backup_found` (implicit), `restore_succeeded` (implicit)
-- `max_backup_age`, `min_backup_size`, `max_size_drop_percent` (needs state)
+- `max_backup_age` (age = now minus the backup's modification time), `min_backup_size`, `max_size_drop_percent`
+  (against the backup of the last *successful* run; without `state.path` or an earlier success it passes with a
+  note in the message)
 - `min_tables` (user tables, excluding `pg_catalog` / `information_schema`)
-- `tables.<name>.min_rows` (exact `count(*)`; `estimate: true` uses `pg_class.reltuples` for huge tables)
-- `freshness`: `max(column)` not older than `max_age`
-- `sql`: a query returning one boolean (or one number interpreted as `> 0` = pass). Runs in a read-only
-  transaction with a statement timeout.
-State file (optional): last result and backup size per target, written atomically (temp file + rename).
+- `tables.<name>.min_rows` (exact `count(*)`; `estimate: true` runs `ANALYZE` on the table first, because a
+  restore leaves no statistics, then uses `pg_class.reltuples`). A missing table fails the check.
+- `freshness.<table>.<column>`: `max(column)` not older than `max_age`; `timestamp` without time zone is read as
+  UTC and `date` as midnight UTC. An empty table fails; only the age is reported, never the value.
+- `sql.<name>`: a query returning one value; `true` or a number `> 0` passes, `false`, `0`, a negative number or
+  `NULL` fails; any other shape is an error.
+Every query runs in its own read-only transaction (except the `ANALYZE` of `estimate`) with `SET LOCAL
+statement_timeout` = `assertions.statement_timeout` (default `5m`). Identifiers from the configuration are quoted
+with `psycopg.sql.Identifier`; quoted values in database error messages are masked in the report.
+State file (optional, `state.path`): `{"state_version": 1, "targets": {name: {last_status, last_run_at,
+last_backup: {name, size}, last_success: {at, backup_size}}}}`, rewritten atomically (temporary file, fsync,
+rename) after every target. A missing or unreadable file is logged and treated as empty; a failed write is logged
+and does not change the exit code.
+Timeout: `restore.timeout` covers the whole target: the download first, the rest goes to the restore and the
+checks.
 
 ## 8. Outputs
 **JSON report** (stdout with `--output json`, and `report.json_path`): run id, tool version, start/end time,

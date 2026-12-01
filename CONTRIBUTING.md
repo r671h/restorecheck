@@ -29,6 +29,18 @@ uv run pre-commit install        # run the same checks as CI before every commit
 | `make fmt` | format the code and apply safe lint fixes |
 | `uv run restorecheck --help` | run the CLI from the working tree |
 
+On Windows and macOS, Docker Desktop does not route container addresses to the host, so the
+end-to-end `run` tests are skipped there. To run every integration test, run them in a Linux
+container with the Docker socket (in Git Bash, prefix the command with `MSYS_NO_PATHCONV=1`):
+
+```sh
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro" -w /src \
+  -e UV_PROJECT_ENVIRONMENT=/tmp/venv -e UV_CACHE_DIR=/tmp/uv -e UV_LINK_MODE=copy \
+  -e PYTHONDONTWRITEBYTECODE=1 -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
+  ghcr.io/astral-sh/uv:python3.12-bookworm \
+  sh -c 'uv sync --frozen && uv run --no-sync pytest -m integration -p no:cacheprovider'
+```
+
 ## Code and tests
 
 - Type hints everywhere; `mypy --strict` must pass.
