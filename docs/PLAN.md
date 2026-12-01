@@ -22,11 +22,11 @@ Each phase has a prompt in `prompts/`. Tick a box only when its code, tests and 
 - [x] unit tests + integration tests with MinIO
 
 ## Phase 4: docker restore engine (prompt 04)
-- [ ] format detection by magic bytes
-- [ ] throwaway container lifecycle: labels, limits, no ports, readiness wait, guaranteed cleanup
-- [ ] roles creation, restore via `docker exec`, warning vs. error classification
-- [ ] timeouts, `cleanup` command
-- [ ] integration tests: custom/plain/gzip dumps on PostgreSQL 14–17, corrupt and empty dumps
+- [x] format detection by magic bytes
+- [x] throwaway container lifecycle: labels, limits, no ports, readiness wait, guaranteed cleanup
+- [x] roles creation, restore via `docker exec`, warning vs. error classification
+- [x] timeouts, `cleanup` command
+- [x] integration tests: custom/plain/gzip dumps on PostgreSQL 14–19, corrupt and empty dumps
 
 ## Phase 5: checks and `run` (prompt 05)
 - [ ] all built-in assertions, SQL assertions in a read-only transaction with statement timeout

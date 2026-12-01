@@ -21,7 +21,7 @@ reports it in a way that fits existing monitoring (Prometheus, alerts, chat noti
 | Daemon | `restorecheck serve [--config FILE]` | long-running container with a built-in scheduler and `/metrics` |
 | Config check | `restorecheck validate-config [--config FILE]` | CI, before deploying a config; prints a short summary of the targets |
 | Config schema | `restorecheck schema` | prints the JSON Schema of the config file for editors and linters |
-| Cleanup | `restorecheck cleanup` | removes leftover containers/volumes labelled `restorecheck.managed=true` |
+| Cleanup | `restorecheck cleanup [--older-than 1h] [--dry-run]` | removes leftover containers, networks and volumes labelled `restorecheck.managed=true`; `--older-than` keeps recent ones (e.g. a restore running in another process); exit 3 if Docker is unreachable |
 | Version | `restorecheck version` | |
 
 Config file: `--config`, else `$RESTORECHECK_CONFIG`, else `./restorecheck.yaml`.
@@ -137,8 +137,9 @@ Rules:
 
 Defaults and keys not shown in the example:
 - `restore.engine` defaults to `docker`; `restore.database` defaults to `restorecheck`;
-  `restore.tmpfs: true` keeps the throwaway database on tmpfs (§6).
-- `external` engine: `dsn` (required), `timeout`, `roles`, `allow_non_empty: false`,
+  `restore.tmpfs: true` keeps the throwaway database on tmpfs (§6); `restore.no_owner: false` restores object
+  ownership (set `true` to skip it).
+- `external` engine: `dsn` (required), `timeout`, `roles`, `no_owner: false`, `allow_non_empty: false`,
   `recreate_database: false` (§6).
 - `local` source: `in_place: false` (read the file where it is instead of copying it).
 - `s3` source: `access_key_id`, `secret_access_key` (set together), `session_token`.
@@ -175,21 +176,46 @@ errors never contain credentials or endpoint URLs.
 ## 6. Restore engines
 Common interface: `restore(backup_file, format, options) -> RestoredDatabase` (a context manager that yields
 a connection DSN and always cleans up).
-- `docker` (default): starts `postgres_image` with a random password, label `restorecheck.managed=true`,
-  `restorecheck.run_id`, no published ports, memory/CPU limits, tmpfs or an anonymous volume. Waits for
-  readiness, creates the configured roles, then restores **inside that container** (`docker exec pg_restore` /
-  `psql`), so the client version always matches the server and the tool image needs no PostgreSQL client.
-  The tool reaches the database through the container network (or the container IP on Linux); document both
-  the "tool on the host" and "tool in a container with the Docker socket" setups.
+- `docker` (default): starts `postgres_image` with a random password, labels `restorecheck.managed=true`,
+  `restorecheck.run_id` and `restorecheck.target`, no published ports, memory/CPU limits (`pids_limit` 1024,
+  `no-new-privileges`, all capabilities dropped except the five the image's entrypoint needs) and the data
+  directory (`PGDATA`, set by the tool so every image version behaves the same) on tmpfs, or on a labelled
+  volume with `tmpfs: false`. tmpfs counts against `memory_limit`; a container killed for lack of memory is
+  an infrastructure error (exit 3) with that hint. Durability settings (`fsync`, `synchronous_commit`,
+  `full_page_writes`) are off: the database lives for one run. Waits for readiness (`pg_isready` over TCP),
+  creates the configured roles (`NOLOGIN`), streams the backup into the container and restores **inside that
+  container**, so the client version always matches the server and the tool image needs no PostgreSQL client:
+  - custom: `pg_restore --dbname <database> [--no-owner]`
+  - plain: `psql -X -q -f <file>`; plain-gzip: `gunzip -c <file> | psql ...` with `pipefail`
+  None of them stops at the first error; all errors are classified (below). `no_owner: true` skips restoring
+  object ownership.
+- How the tool reaches the throwaway database, without publishing a port:
+  - **restorecheck in a container** with the Docker socket mounted (`-v /var/run/docker.sock:/var/run/docker.sock`,
+    as in the compose demo): the database container joins the network namespace of restorecheck's container
+    (`network_mode: container:<id>`, the id is read from `/proc/self/mountinfo`) and listens on `127.0.0.1` at a
+    random port. Nothing else can reach it. Works on any OS, including Docker Desktop.
+  - **restorecheck on a Linux host** with Docker Engine: the database gets a private bridge network for the run
+    (`restorecheck-<target>-<run>`, labelled, removed afterwards) and is reached at its container IP; a TCP
+    connection proves it before it is used.
+  - **restorecheck on a Windows or macOS host, or with Docker Desktop or rootless Docker**: container IPs are not
+    reachable from the host, so the run stops before any container is created (exit 3) and the message explains
+    how to run restorecheck in a container.
 - `external`: restores into a PostgreSQL the user provides (`dsn: ${RESTORE_DSN}`), e.g. a sidecar in the same
   Kubernetes pod. Uses `pg_restore`/`psql` from the tool image. Refuses to run on a non-empty database unless
   `allow_non_empty: true`; drops and recreates the target database before each run only if
   `recreate_database: true`.
-- Format `auto`: detect by magic bytes (`PGDMP` = custom; gzip magic = plain-gzip; otherwise plain SQL).
-- Restore errors: `pg_restore` warnings that are only about missing roles/extensions are recorded as warnings;
-  real errors fail the run. Exit status and stderr summary go into the report (stderr truncated, redacted).
-- The whole target (download + restore + checks) has a timeout; on timeout the container is removed and the
-  run is an infrastructure error.
+- Format `auto`: detect by magic bytes (`PGDMP` = custom; gzip magic = plain-gzip; otherwise plain SQL). An
+  empty file and the tar format (`pg_dump -Ft`) cannot be restored (failed check, exit 1).
+- Restore errors: every `ERROR` of `pg_restore`/`psql` is classified. Missing roles, extension problems,
+  `schema "public" already exists` and parameters only newer servers know (e.g. `transaction_timeout` written by
+  a newer `pg_dump`) are warnings, reported with the result; anything else, or a failing tool (invalid
+  archive, broken gzip stream), fails the restore (exit 1). The summary in the report keeps at most 10
+  distinct messages: DETAIL, CONTEXT, `Command was:` and similar lines are dropped and quoted values masked,
+  because they can contain restored data.
+- The restore timeout (`restore.timeout`) starts before the image pull and also covers the checks run on
+  the restored database; on expiry the container is stopped and removed and the run is an infrastructure
+  error (exit 3). Containers, networks and volumes are removed in every case (success, error, timeout,
+  Ctrl+C); what a killed process leaves behind, `restorecheck cleanup` removes.
 
 ## 7. Checks (assertions)
 Each assertion yields `name, passed, observed value, expected, message`. All configured assertions run even if
@@ -260,7 +286,7 @@ failure is logged and counted (`restorecheck_notification_errors_total`) but nev
   no successful run in 2 days, verification not running) with `promtool` unit tests.
 
 ## 11. Quality bar
-- `mypy --strict`, ruff, unit + integration tests in CI; integration tests against PostgreSQL 14–17.
+- `mypy --strict`, ruff, unit + integration tests in CI; integration tests against PostgreSQL 14–19.
 - End-to-end test in CI: compose demo up, a good backup passes, a deliberately broken backup fails with exit 1
   and the metric shows it.
 - Docs site (MkDocs Material on GitHub Pages): quick start in 5 minutes, configuration reference (generated
