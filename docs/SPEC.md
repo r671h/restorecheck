@@ -19,7 +19,8 @@ reports it in a way that fits existing monitoring (Prometheus, alerts, chat noti
 |---|---|---|
 | One-shot | `restorecheck run [--target NAME] [--config FILE]` | cron, CI, Kubernetes CronJob; result as exit code |
 | Daemon | `restorecheck serve [--config FILE]` | long-running container with a built-in scheduler and `/metrics` |
-| Config check | `restorecheck validate-config [--config FILE]` | CI, before deploying a config |
+| Config check | `restorecheck validate-config [--config FILE]` | CI, before deploying a config; prints a short summary of the targets |
+| Config schema | `restorecheck schema` | prints the JSON Schema of the config file for editors and linters |
 | Cleanup | `restorecheck cleanup` | removes leftover containers/volumes labelled `restorecheck.managed=true` |
 | Version | `restorecheck version` | |
 
@@ -112,10 +113,39 @@ report:
 ```
 Rules:
 - `${VAR}` is replaced from the environment; a missing variable is a config error naming the variable
-  (not its value). `${VAR:-default}` is supported.
-- Durations: `30s`, `10m`, `26h`, `7d`. Sizes: `500KB`, `10MB`, `2GB` (1024-based).
-- Target names: `[a-z0-9-]+`, unique. Unknown keys are an error (typos must not pass silently).
-- `defaults` are merged into every target; the target wins.
+  and where it is used (not its value). `${VAR:-default}` uses `default` when `VAR` is unset or empty;
+  `$${` writes a literal `${`. Only string values are interpolated, never keys, and the result cannot
+  change the YAML structure.
+- An empty string in an optional field means "not set", so `endpoint_url: ${S3_ENDPOINT:-}` switches
+  the setting off when the variable is empty.
+- YAML booleans are only `true` and `false` (YAML 1.2): `on`, `off`, `yes`, `no` are plain strings,
+  which keeps `notifications.on` a key. Duplicate keys are an error.
+- Durations: a whole number and a unit `s`, `m`, `h` or `d` (`30s`, `10m`, `26h`, `7d`), greater than
+  zero. Sizes: 1024-based, `500KB`, `10MB`, `2GB`, `1TB`, also written `1g`, `2GiB` or `1.5g`; a bare
+  integer is a number of bytes.
+- `schedule`: standard 5-field cron or a macro such as `@daily`.
+- Target names: `[a-z0-9-]+`, unique. At least one target. Unknown keys are an error (typos must not
+  pass silently).
+- `defaults` are merged into every target; the target wins. Mappings merge recursively, lists are
+  replaced. When defaults and a target give a different `source.type` or `restore.engine`, the
+  target's block replaces the default one. `name` is not allowed in `defaults`. An error in a value
+  taken from `defaults` is reported once, at its place in `defaults`.
+- Errors list every problem with the path to the key, e.g.
+  `targets[1].assertions.tables.orders.min_rows: must be >= 0`; they never contain values.
+- Credentials are secret fields (S3 keys, `dsn`, bot token, webhook URLs, Pushgateway URL, API token)
+  and never appear in logs, reports or errors.
+
+Defaults and keys not shown in the example:
+- `restore.engine` defaults to `docker`; `restore.database` defaults to `restorecheck`;
+  `restore.tmpfs: true` keeps the throwaway database on tmpfs (§6).
+- `external` engine: `dsn` (required), `timeout`, `roles`, `allow_non_empty: false`,
+  `recreate_database: false` (§6).
+- `local` source: `in_place: false` (read the file where it is instead of copying it).
+- `s3` source: `access_key_id`, `secret_access_key` (set together), `session_token`.
+- `assertions.tables.<name>.estimate: false` (§7); table names may carry a schema (`public.orders`).
+- `notifications.webhook.secret`: HMAC key for signing the webhook body (§8).
+- `serve: {max_concurrent: 1, shutdown_grace: 5m}` and `api: {enable_trigger: false, token}`; the token
+  must be at least 16 characters when the trigger is enabled (§9).
 
 ## 5. Sources
 Common interface: `latest() -> BackupRef(name, size, modified_at, location)` and

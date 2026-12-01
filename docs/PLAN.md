@@ -10,11 +10,11 @@ Each phase has a prompt in `prompts/`. Tick a box only when its code, tests and 
 - [x] LICENSE (Apache-2.0), README stub, SECURITY.md, CONTRIBUTING.md, .gitignore, .editorconfig
 
 ## Phase 2: configuration (prompt 02)
-- [ ] Pydantic models for the full config in SPEC §4, unknown keys rejected
-- [ ] `${VAR}` / `${VAR:-default}` interpolation, duration and size parsing
-- [ ] defaults merging, name and uniqueness validation
-- [ ] `validate-config` with clear error messages (path to the bad key, no secret values)
-- [ ] `examples/restorecheck.yaml`, JSON Schema export (`restorecheck schema`)
+- [x] Pydantic models for the full config in SPEC §4, unknown keys rejected
+- [x] `${VAR}` / `${VAR:-default}` interpolation, duration and size parsing
+- [x] defaults merging, name and uniqueness validation
+- [x] `validate-config` with clear error messages (path to the bad key, no secret values)
+- [x] `examples/restorecheck.yaml`, JSON Schema export (`restorecheck schema`)
 
 ## Phase 3: sources (prompt 03)
 - [ ] `BackupSource` protocol, `local` source, `s3` source (pagination, streaming, custom endpoint)
