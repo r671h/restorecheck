@@ -1,10 +1,13 @@
 """Command-line interface (SPEC §3).
 
-``version`` works; the other commands are placeholders that exit with code 2 until they are
-implemented. Options shared by several commands are defined once as ``Annotated`` types and accepted
-after the command name, e.g. ``restorecheck run --config restorecheck.yaml``.
+``version``, ``validate-config`` and ``schema`` work; ``run``, ``serve`` and ``cleanup`` are
+placeholders that exit with code 2 until they are implemented. Options shared by several commands
+are defined once as ``Annotated`` types and accepted after the command name, e.g.
+``restorecheck run --config restorecheck.yaml``.
 """
 
+import json
+import os
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -12,7 +15,15 @@ import structlog
 import typer
 
 from restorecheck import __version__
-from restorecheck.errors import ExitCode
+from restorecheck.config import (
+    DockerRestore,
+    LocalSource,
+    RestorecheckConfig,
+    Target,
+    config_json_schema,
+    load_config,
+)
+from restorecheck.errors import ConfigError, ExitCode
 from restorecheck.logging import LogFormat, LogLevel, configure_logging
 
 DEFAULT_CONFIG_PATH = Path("restorecheck.yaml")
@@ -101,7 +112,57 @@ def validate_config(
     log_format: LogFormatOption = LogFormat.AUTO,
 ) -> None:
     """Check the configuration file without running anything."""
-    _not_implemented("validate-config", log_level, log_format, config=str(config))
+    configure_logging(log_level, log_format)
+    try:
+        loaded = load_config(config, os.environ)
+    except ConfigError as exc:
+        # The message already lists every problem; a traceback would add nothing for the reader.
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=exc.exit_code) from None
+    count = len(loaded.targets)
+    typer.echo(f"{config}: valid, {count} target{'' if count == 1 else 's'}")
+    for line in describe_targets(loaded):
+        typer.echo(f"  {line}")
+
+
+@app.command()
+def schema() -> None:
+    """Print the JSON Schema of the configuration file, for editor autocompletion."""
+    typer.echo(json.dumps(config_json_schema(), indent=2))
+
+
+def describe_targets(config: RestorecheckConfig) -> list[str]:
+    """One aligned line per target: name, backup location, schedule, engine, assertion count.
+
+    Secrets and endpoints are left out, so the output is safe to paste into a ticket or CI log.
+    """
+    rows = [_describe(target) for target in config.targets]
+    widths = [max(len(row[column]) for row in rows) for column in range(len(rows[0]) - 1)]
+    return [
+        "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=False)) + row[-1]
+        for row in rows
+    ]
+
+
+def _describe(target: Target) -> tuple[str, ...]:
+    source = target.source
+    if isinstance(source, LocalSource):
+        location = f"{source.path.rstrip('/')}/{source.pattern}"
+    else:
+        location = f"s3://{source.bucket}/{source.prefix}{source.pattern}"
+    schedule = f"schedule {target.schedule}" if target.schedule else "no schedule"
+    restore = target.restore
+    engine = (
+        f"docker {restore.postgres_image}" if isinstance(restore, DockerRestore) else "external"
+    )
+    count = target.assertions.count()
+    return (
+        target.name,
+        location,
+        schedule,
+        engine,
+        f"  {count} assertion{'' if count == 1 else 's'}",
+    )
 
 
 @app.command()
