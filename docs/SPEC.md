@@ -249,9 +249,14 @@ Timeout: `restore.timeout` covers the whole target: the download first, the rest
 checks.
 
 ## 8. Outputs
-**JSON report** (stdout with `--output json`, and `report.json_path`): run id, tool version, start/end time,
-per target: backup ref (name, size, age), restore duration, warnings, assertions, status
-(`passed` | `failed` | `error`), error message.
+**JSON report** (stdout with `--output json`, and `report.json_path`, written atomically): run id, tool version,
+start/end time, overall status and exit code, per target: backup ref (name, location, size, modification time,
+age), durations, warnings, assertions, status (`passed` | `failed` | `error`), error message, the previous run's
+status and the time of the last success. The document follows [`docs/report.schema.json`](report.schema.json)
+(`report_version: 1`; only incompatible changes raise the version).
+
+All outputs below run after the run is finished, in this order: report file, notifications, textfile, Pushgateway.
+Each failure is logged and the remaining outputs still run; **outputs never change the exit code**.
 
 **Human output** (default on a TTY): a short table per target.
 
@@ -273,12 +278,29 @@ such as `password`, `token`, `dsn`) and passwords inside URLs are redacted befor
 | `restorecheck_assertion_success{assertion}` | gauge |
 | `restorecheck_runs_total{result}` | counter |
 | `restorecheck_build_info{version}` | gauge |
-`serve` exposes them on `metrics.listen`; `run` can write a node_exporter textfile (atomic write) and/or push
-to a Pushgateway.
+| `restorecheck_notification_errors_total{channel}` (no `target` label) | counter |
+The metrics live in a registry of their own: no process or Python runtime metrics and no `_created` series.
+`restorecheck_assertion_success` is 1 only for `passed` (0 for `failed` and `error`); series of checks removed
+from the configuration disappear. `restorecheck_last_success_timestamp_seconds` comes from the state file, so
+across separate `run` invocations it needs `state.path`. `serve` exposes the metrics on `metrics.listen`; `run`
+can write a node_exporter textfile (temporary file and rename) and/or push to a Pushgateway: one group per target
+(`job="restorecheck"`, grouping key `target`), each push replacing that target's previous one; credentials in the
+Pushgateway URL are sent as a Basic authorization header and never logged. Notification errors are not pushed,
+as every group would repeat them.
 
-**Notifications**: Telegram, Slack (incoming webhook), generic webhook (JSON report). `on: failure | always |
-change`. Messages are short: target, status, the failed assertions, backup name and age. A notification
-failure is logged and counted (`restorecheck_notification_errors_total`) but never changes the exit code.
+**Notifications**: Telegram (Bot API `sendMessage`, HTML), Slack (incoming webhook, blocks), generic webhook
+(POSTs the JSON report; with `notifications.webhook.secret` the header `X-Restorecheck-Signature: sha256=<hex>` is
+the HMAC-SHA256 of the body). One message per run and channel, about the targets the policy selects; no message
+when it selects none:
+- `on: failure`: targets that did not pass;
+- `on: always`: every target;
+- `on: change`: targets whose status differs from the previous run's, and a first run that did not pass. Without
+  `state.path` there is no previous run: it behaves like `failure` and logs a warning.
+Messages are short: target, status, the checks that did not pass (observed against expected), the error, the
+backup's name and age, the run id. They are redacted and escaped for the channel; they never contain credentials
+or restored data. Requests time out after 10 s and are retried once after a timeout, a network error or a 5xx
+answer (4xx is not retried). A notification failure is logged without the URL and counted
+(`restorecheck_notification_errors_total{channel}`) but never changes the exit code.
 
 ## 9. Daemon mode (`serve`)
 - Built-in scheduler from each target's cron `schedule` (in `TZ`, default UTC). Targets without a schedule are

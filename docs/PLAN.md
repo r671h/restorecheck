@@ -35,9 +35,9 @@ Each phase has a prompt in `prompts/`. Tick a box only when its code, tests and 
 - [x] human table output and `--output json`
 
 ## Phase 6: outputs (prompt 06)
-- [ ] JSON report file
-- [ ] Prometheus metrics: textfile (atomic) and Pushgateway
-- [ ] notifications: Telegram, Slack, webhook; `failure | always | change`; errors never change the exit code
+- [x] JSON report file
+- [x] Prometheus metrics: textfile (atomic) and Pushgateway
+- [x] notifications: Telegram, Slack, webhook; `failure | always | change`; errors never change the exit code
 
 ## Phase 7: `serve` (prompt 07)
 - [ ] cron scheduler, per-target lock, `max_concurrent`
