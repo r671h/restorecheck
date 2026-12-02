@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 
 import docker
@@ -46,10 +47,15 @@ ALTER TABLE customers OWNER TO shop_app;
 # The engine reaches the database at its container IP only where the host can route to it.
 
 
+@cache
 def _access() -> Access:
     """How these tests reach restored databases: as restorecheck would, or, on a host where that
     is impossible (Docker Desktop), on a run network without the reachability check; the tests
-    then inspect the database through docker exec only."""
+    then inspect the database through docker exec only.
+
+    Evaluated when a test first needs it, never while collecting: unit runs import this module
+    too and must not depend on Docker.
+    """
     client = docker.from_env(timeout=30)
     try:
         return detect_access(client)
@@ -57,9 +63,6 @@ def _access() -> Access:
         return RunNetwork(verify=False)
     finally:
         client.close()
-
-
-ACCESS = _access()
 
 
 @dataclass(frozen=True)
@@ -150,7 +153,7 @@ def _engine(version: str = "17", **settings: object) -> DockerEngine:
     config = DockerRestore.model_validate(
         {"postgres_image": f"postgres:{version}-alpine", "database": DATABASE, **settings}
     )
-    return DockerEngine(config, access=ACCESS)
+    return DockerEngine(config, access=_access())
 
 
 def _backup(tmp_path: Path, content: bytes) -> Path:
