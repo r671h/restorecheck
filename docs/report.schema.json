@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/r671h/restorecheck/blob/main/docs/report.schema.json",
+  "title": "restorecheck run report",
+  "description": "Written to report.json_path and printed by `restorecheck run --output json`. report_version changes only with incompatible edits; new optional fields may appear at any time.",
+  "type": "object",
+  "required": [
+    "report_version",
+    "tool",
+    "version",
+    "run_id",
+    "started_at",
+    "finished_at",
+    "status",
+    "exit_code",
+    "targets"
+  ],
+  "properties": {
+    "report_version": { "const": 1 },
+    "tool": { "const": "restorecheck" },
+    "version": { "type": "string", "description": "restorecheck version that wrote the report" },
+    "run_id": { "type": "string", "minLength": 1 },
+    "started_at": { "type": "string", "format": "date-time" },
+    "finished_at": { "type": "string", "format": "date-time" },
+    "status": { "$ref": "#/$defs/status" },
+    "exit_code": { "enum": [0, 1, 3], "description": "0 passed, 1 a backup is bad, 3 could not verify" },
+    "targets": { "type": "array", "items": { "$ref": "#/$defs/target" } }
+  },
+  "$defs": {
+    "status": { "enum": ["passed", "failed", "error"] },
+    "target": {
+      "type": "object",
+      "required": [
+        "name",
+        "status",
+        "started_at",
+        "finished_at",
+        "duration_seconds",
+        "backup",
+        "restore_duration_seconds",
+        "warnings",
+        "assertions",
+        "error",
+        "previous_status",
+        "last_success_at"
+      ],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "status": { "$ref": "#/$defs/status" },
+        "started_at": { "type": "string", "format": "date-time" },
+        "finished_at": { "type": "string", "format": "date-time" },
+        "duration_seconds": { "type": "number", "minimum": 0 },
+        "backup": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["name", "location", "size_bytes", "modified_at", "age_seconds"],
+              "properties": {
+                "name": { "type": "string" },
+                "location": {
+                  "type": "string",
+                  "description": "absolute path or s3://bucket/key; never contains credentials"
+                },
+                "size_bytes": { "type": "integer", "minimum": 0 },
+                "modified_at": { "type": "string", "format": "date-time" },
+                "age_seconds": { "type": "number" }
+              }
+            }
+          ]
+        },
+        "restore_duration_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "assertions": { "type": "array", "items": { "$ref": "#/$defs/assertion" } },
+        "error": {
+          "type": ["string", "null"],
+          "description": "why the target could not be verified"
+        },
+        "previous_status": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/status" }],
+          "description": "status of the previous run, from the state file"
+        },
+        "last_success_at": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "assertion": {
+      "type": "object",
+      "required": ["name", "status", "observed", "expected", "message"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "e.g. backup_found, tables.orders.min_rows, sql.<name>"
+        },
+        "status": { "$ref": "#/$defs/status" },
+        "observed": { "type": ["string", "null"] },
+        "expected": { "type": ["string", "null"] },
+        "message": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

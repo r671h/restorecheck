@@ -7,8 +7,6 @@ directory, fsync, rename), so a crash never leaves a half-written file.
 """
 
 import json
-import os
-import secrets
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -17,6 +15,7 @@ import structlog
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from restorecheck.checks.results import Status, TargetResult
+from restorecheck.files import write_atomically
 
 _log = structlog.get_logger(__name__)
 
@@ -99,14 +98,7 @@ class StateStore:
 
     def _save(self, path: Path) -> None:
         document = _StateFile(targets=self._targets).model_dump(mode="json")
-        temporary = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with temporary.open("w", encoding="utf-8") as file:
-                json.dump(document, file, indent=2, sort_keys=True)
-                file.flush()
-                os.fsync(file.fileno())
-            temporary.replace(path)
+            write_atomically(path, json.dumps(document, indent=2, sort_keys=True).encode())
         except OSError as exc:
-            temporary.unlink(missing_ok=True)
             _log.warning("could not write the state file", path=str(path), error=exc.strerror)

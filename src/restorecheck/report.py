@@ -4,7 +4,9 @@ Reports carry names, sizes, ages, durations and check results, never credentials
 data: check messages are already masked where they come from the database.
 """
 
+import json
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, Final
 
 from rich.console import Console
@@ -13,6 +15,8 @@ from rich.text import Text
 
 from restorecheck import __version__, humanize
 from restorecheck.checks.results import RunResult, Status, TargetResult
+from restorecheck.files import write_atomically
+from restorecheck.logging import redact_text
 
 REPORT_VERSION: Final = 1
 _RUN_STATUS: Final[dict[int, Status]] = {0: "passed", 1: "failed", 3: "error"}
@@ -35,6 +39,12 @@ def to_json(run: RunResult) -> dict[str, Any]:
         "exit_code": int(run.exit_code),
         "targets": [_target_json(target) for target in run.targets],
     }
+
+
+def write_report(run: RunResult, path: Path) -> None:
+    """Write the report atomically, so a reader never sees half a file. Raises `OSError`."""
+    document = json.dumps(to_json(run), indent=2) + "\n"
+    write_atomically(path, document.encode())
 
 
 def _target_json(target: TargetResult) -> dict[str, Any]:
@@ -68,7 +78,11 @@ def _target_json(target: TargetResult) -> dict[str, Any]:
             }
             for result in target.assertions
         ],
-        "error": target.error,
+        "error": redact_text(target.error) if target.error else None,
+        "previous_status": target.previous_status,
+        "last_success_at": target.last_success_at.isoformat()
+        if target.last_success_at is not None
+        else None,
     }
 
 

@@ -43,6 +43,10 @@ class TargetResult:
     assertions: tuple[AssertionResult, ...] = ()
     error: str | None = None
     """Why the target could not be verified (status ``error`` without a failed check)."""
+    previous_status: Status | None = None
+    """The status of the previous run of this target, if the state file knows it."""
+    last_success_at: datetime | None = None
+    """When this target last passed, this run included, if known."""
 
     @property
     def exit_code(self) -> ExitCode:

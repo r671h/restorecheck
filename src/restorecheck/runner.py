@@ -9,7 +9,7 @@ flow is testable without Docker.
 import uuid
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -56,8 +56,17 @@ class Runner:
         _log.info("run started", run_id=run_id, targets=[target.name for target in targets])
         results: list[TargetResult] = []
         for target in targets:
+            previous = self.state.get(target.name)
             result = self._run_target(target, run_id)
             self.state.record(result)
+            recorded = self.state.get(target.name)
+            result = replace(
+                result,
+                previous_status=previous.last_status if previous else None,
+                last_success_at=recorded.last_success.at
+                if recorded and recorded.last_success
+                else None,
+            )
             results.append(result)
             if fail_fast and result.status != "passed":
                 _log.info("stopping after a target that did not pass", target=target.name)
