@@ -1,5 +1,206 @@
 """Prometheus metrics (SPEC §8).
 
-Defines the ``restorecheck_*`` metrics and exports them: an HTTP endpoint in ``serve`` mode, and a
-node_exporter textfile (written atomically) or a Pushgateway push in ``run`` mode.
+Metrics live in a registry of their own, without the process and platform collectors, so a textfile
+or a Pushgateway group contains restorecheck's metrics only. ``run`` writes a node_exporter textfile
+and/or pushes to a Pushgateway (one group per target); ``serve`` will expose the same registry.
 """
+
+import base64
+from collections.abc import Callable, Iterable, Iterator
+from pathlib import Path
+from typing import Final
+from urllib.parse import urlsplit, urlunsplit
+
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, write_to_textfile
+from prometheus_client.exposition import default_handler, push_to_gateway
+from prometheus_client.metrics_core import Metric
+from pydantic import SecretStr
+
+from restorecheck import __version__
+from restorecheck.checks.results import TargetResult
+
+STATUSES: Final = ("passed", "failed", "error")
+PUSH_JOB: Final = "restorecheck"
+PUSH_TIMEOUT: Final = 10.0
+# Restores take from seconds to hours.
+DURATION_BUCKETS: Final = (30, 60, 120, 300, 600, 1200, 1800, 3600, 7200)
+
+# prometheus_client's handler signature; Callable[[], None] is what it returns.
+Handler = Callable[[str, str, float | None, list[tuple[str, str]], bytes], Callable[[], None]]
+
+
+class _Registry(CollectorRegistry):
+    """A registry without prometheus_client's ``*_created`` series.
+
+    They hold the time a counter or histogram was created: in a one-shot ``run`` that is just the
+    process start, and SPEC §8 lists the exact series restorecheck exposes. Filtering here keeps
+    the library's process-wide settings untouched.
+    """
+
+    def collect(self) -> Iterator[Metric]:
+        for metric in super().collect():
+            metric.samples = [s for s in metric.samples if not s.name.endswith("_created")]
+            yield metric
+
+
+class RunMetrics:
+    """The metric set of SPEC §8 in a registry of its own."""
+
+    def __init__(self) -> None:
+        self.registry: CollectorRegistry = _Registry(auto_describe=True)
+        registry = self.registry
+        self.last_run_timestamp = Gauge(
+            "restorecheck_last_run_timestamp_seconds",
+            "When the last verification of the target finished.",
+            ["target"],
+            registry=registry,
+        )
+        self.last_run_success = Gauge(
+            "restorecheck_last_run_success",
+            "1 if the last verification of the target passed, else 0.",
+            ["target"],
+            registry=registry,
+        )
+        self.last_success_timestamp = Gauge(
+            "restorecheck_last_success_timestamp_seconds",
+            "When the target last passed (needs the state file across runs).",
+            ["target"],
+            registry=registry,
+        )
+        self.last_run_status = Gauge(
+            "restorecheck_last_run_status",
+            "Status of the last verification, one series per status set to 1 or 0.",
+            ["target", "status"],
+            registry=registry,
+        )
+        self.backup_age = Gauge(
+            "restorecheck_backup_age_seconds",
+            "Age of the newest backup when it was verified.",
+            ["target"],
+            registry=registry,
+        )
+        self.backup_size = Gauge(
+            "restorecheck_backup_size_bytes",
+            "Size of the newest backup.",
+            ["target"],
+            registry=registry,
+        )
+        self.restore_duration = Gauge(
+            "restorecheck_restore_duration_seconds",
+            "How long the last restore took.",
+            ["target"],
+            registry=registry,
+        )
+        self.run_duration = Histogram(
+            "restorecheck_run_duration_seconds",
+            "How long verifications of the target take, from download to clean-up.",
+            ["target"],
+            buckets=DURATION_BUCKETS,
+            registry=registry,
+        )
+        self.assertion_success = Gauge(
+            "restorecheck_assertion_success",
+            "1 if the check passed in the last verification, else 0.",
+            ["target", "assertion"],
+            registry=registry,
+        )
+        self.runs = Counter(
+            "restorecheck_runs",
+            "Verifications by result.",
+            ["target", "result"],
+            registry=registry,
+        )
+        self.build_info = Gauge(
+            "restorecheck_build_info",
+            "Always 1; the version label tells which restorecheck produced the metrics.",
+            ["version"],
+            registry=registry,
+        )
+        self.notification_errors = Counter(
+            "restorecheck_notification_errors",
+            "Notifications that could not be delivered.",
+            ["channel"],
+            registry=registry,
+        )
+        self.build_info.labels(version=__version__).set(1)
+        self._assertions: dict[str, set[str]] = {}
+
+    def record(self, result: TargetResult) -> None:
+        target = result.target
+        self.last_run_timestamp.labels(target).set(result.finished_at.timestamp())
+        self.last_run_success.labels(target).set(1 if result.status == "passed" else 0)
+        if result.last_success_at is not None:
+            self.last_success_timestamp.labels(target).set(result.last_success_at.timestamp())
+        for status in STATUSES:
+            self.last_run_status.labels(target, status).set(1 if result.status == status else 0)
+        if result.backup is not None:
+            age = result.started_at - result.backup.modified_at
+            self.backup_age.labels(target).set(age.total_seconds())
+            self.backup_size.labels(target).set(result.backup.size)
+        if result.restore_duration is not None:
+            self.restore_duration.labels(target).set(result.restore_duration.total_seconds())
+        self.run_duration.labels(target).observe(
+            (result.finished_at - result.started_at).total_seconds()
+        )
+        # Checks removed from the configuration must not keep reporting their last value.
+        for name in self._assertions.pop(target, set()):
+            self.assertion_success.remove(target, name)
+        self._assertions[target] = {check.name for check in result.assertions}
+        for check in result.assertions:
+            self.assertion_success.labels(target, check.name).set(1 if check.passed else 0)
+        self.runs.labels(target, result.status).inc()
+
+    def notification_failed(self, channel: str) -> None:
+        self.notification_errors.labels(channel).inc()
+
+
+def write_textfile(metrics: RunMetrics, path: Path) -> None:
+    """Write the node_exporter textfile; it is written to a temporary file and renamed."""
+    write_to_textfile(str(path), metrics.registry)
+
+
+def push(
+    url: SecretStr,
+    results: Iterable[TargetResult],
+    *,
+    handler: Handler = default_handler,
+) -> None:
+    """Push one group per target (job ``restorecheck``, grouping key ``target``).
+
+    Each group replaces the previous push for its target. Credentials in the URL become a Basic
+    authorization header instead of travelling in the URL. Raises `OSError` on failure.
+    """
+    gateway, authorization = _split_credentials(url.get_secret_value())
+
+    # prometheus_client calls the handler with these keyword arguments.
+    def authorized(
+        url: str,
+        method: str,
+        timeout: float | None,
+        headers: list[tuple[str, str]],
+        data: bytes,
+    ) -> Callable[[], None]:
+        extra = [("Authorization", authorization)] if authorization else []
+        return handler(url, method, timeout, [*headers, *extra], data)
+
+    for result in results:
+        metrics = RunMetrics()
+        metrics.record(result)
+        push_to_gateway(
+            gateway,
+            job=PUSH_JOB,
+            grouping_key={"target": result.target},
+            registry=metrics.registry,
+            timeout=PUSH_TIMEOUT,
+            handler=authorized,
+        )
+
+
+def _split_credentials(url: str) -> tuple[str, str | None]:
+    parts = urlsplit(url)
+    if parts.username is None and parts.password is None:
+        return url, None
+    host = parts.hostname or ""
+    netloc = f"{host}:{parts.port}" if parts.port else host
+    token = base64.b64encode(f"{parts.username or ''}:{parts.password or ''}".encode()).decode()
+    return urlunsplit(parts._replace(netloc=netloc)), f"Basic {token}"
