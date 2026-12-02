@@ -13,6 +13,7 @@ from typing import Any
 import docker
 import pytest
 from docker.errors import DockerException
+from prometheus_client.parser import text_string_to_metric_families
 from typer.testing import CliRunner
 
 from restorecheck.cli import app
@@ -42,10 +43,17 @@ def _databases_reachable() -> bool:
     return True
 
 
-needs_reachable_database = pytest.mark.skipif(
-    not _databases_reachable(),
-    reason="restored databases are not reachable from this host (run in a container or on Linux)",
-)
+@pytest.fixture
+def reachable_database() -> None:
+    """Skip when restored databases cannot be reached from here; checked at run time, not
+    while collecting, so that unit runs never touch Docker."""
+    if not _databases_reachable():
+        pytest.skip(
+            "restored databases are not reachable from this host (run in a container or on Linux)"
+        )
+
+
+needs_reachable_database = pytest.mark.usefixtures("reachable_database")
 
 
 def _config(tmp_path: Path, *, min_rows: int = 1000, extra: str = "") -> Path:
@@ -107,8 +115,17 @@ def _statuses(report: dict[str, Any]) -> dict[str, str]:
 @needs_reachable_database
 def test_good_backup_passes(tmp_path: Path) -> None:
     _dump(tmp_path, GOOD_DUMP)
-    code, report = _run(_config(tmp_path))
+    report_file = tmp_path / "out" / "last-report.json"
+    textfile = tmp_path / "out" / "restorecheck.prom"
+    outputs = (
+        f'report: {{json_path: "{report_file.as_posix()}"}}\n'
+        f'metrics: {{textfile: "{textfile.as_posix()}"}}\n'
+    )
+    code, report = _run(_config(tmp_path, extra=outputs))
     assert code == 0, report
+    assert json.loads(report_file.read_text(encoding="utf-8")) == report
+    families = {f.name for f in text_string_to_metric_families(textfile.read_text("utf-8"))}
+    assert "restorecheck_last_run_success" in families
     assert report["status"] == "passed"
     assert _statuses(report) == {
         "backup_found": "passed",

@@ -30,6 +30,7 @@ from restorecheck.config import (
 from restorecheck.config.units import parse_duration
 from restorecheck.errors import ConfigError, EngineError, ExitCode
 from restorecheck.logging import LogFormat, LogLevel, configure_logging
+from restorecheck.outputs import publish
 from restorecheck.report import render_table, to_json
 from restorecheck.restore.cleanup import find_leftovers, remove_leftovers
 from restorecheck.restore.docker_engine import connect
@@ -130,6 +131,8 @@ def run(
         raise typer.Exit(code=exc.exit_code) from None
     state = StateStore.load(Path(loaded.state.path)) if loaded.state else StateStore.disabled()
     result = Runner(clock=SystemClock(), state=state).run(targets, fail_fast=fail_fast)
+    # Report file, notifications and metrics; their failures are logged, never the exit code.
+    publish(loaded, result)
     if output is OutputFormat.JSON:
         typer.echo(json.dumps(to_json(result), indent=2))
     else:
