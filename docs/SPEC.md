@@ -351,16 +351,28 @@ answer (4xx is not retried). A notification failure is logged without the URL an
 
 ## 10. Distribution
 - **PyPI** package `restorecheck` (`pipx install restorecheck`).
-- **Container image** `ghcr.io/<owner>/restorecheck`: multi-arch (amd64, arm64), non-root user, read-only
-  root filesystem compatible, includes `pg_restore`/`psql` of the newest PostgreSQL major (needed by the
-  `external` engine), image size kept small. Signed with cosign (keyless), SBOM attached, scanned by Trivy.
+- **Container image** `ghcr.io/<owner>/restorecheck` (built from the `Dockerfile`): multi-arch (amd64, arm64),
+  Python 3.13 on Debian slim, image size kept small. Signed with cosign (keyless), SBOM attached, scanned by
+  Trivy.
+  - Runs as the non-root user `restorecheck` (UID and GID 10001) under `tini`; the default command is
+    `serve`, the configuration is read from `/etc/restorecheck/restorecheck.yaml` (`RESTORECHECK_CONFIG`).
+  - Works with a read-only root filesystem: downloads go to `/tmp` (mount a volume there; a tmpfs keeps the
+    whole backup in memory), the state file and the report to a volume such as `/var/lib/restorecheck`, which
+    belongs to UID 10001 in the image.
+  - The `docker` engine needs the Docker socket and its group: `--group-add <gid of the socket>`.
+  - Includes `pg_restore` and `psql` of the newest PostgreSQL major (19) from the PostgreSQL project's Debian
+    repository, whose signing key is part of the source tree; the `external` engine needs them.
+  - `HEALTHCHECK` asks `/healthz` (`RESTORECHECK_HEALTHCHECK_URL` changes the address); start a one-shot
+    `run` with `--no-healthcheck`.
 - **Helm chart** (OCI in GHCR): a CronJob per target (or one CronJob for all), PostgreSQL as a **native sidecar**
   (init container with `restartPolicy: Always`, Kubernetes 1.29+) for the `external` engine, Secret
   references for credentials, a ServiceMonitor and a PrometheusRule (optional), a Grafana dashboard ConfigMap.
-- **Examples**: Docker Compose demo (PostgreSQL + a backup cron + restorecheck serve + Prometheus + Grafana),
-  systemd timer, Kubernetes (kind) demo, GitHub Actions usage.
-- Monitoring bundle: Grafana dashboard JSON, Prometheus alert rules (backup too old, last run failed,
-  no successful run in 2 days, verification not running) with `promtool` unit tests.
+- **Examples**: Docker Compose demo in `examples/compose` (PostgreSQL + a backup job + restorecheck serve +
+  Prometheus + Alertmanager + Grafana, with a script that breaks a backup), systemd timer, Kubernetes (kind)
+  demo, GitHub Actions usage.
+- **Monitoring bundle** in `monitoring/`: Grafana dashboard JSON, Prometheus alert rules (`RestoreCheckFailed`,
+  `RestoreCheckError`, `BackupTooOld`, `NoSuccessfulRestoreIn48h`, `RestoreCheckNotRunning`) with a runbook in
+  each alert and `promtool` unit tests.
 
 ## 11. Quality bar
 - `mypy --strict`, ruff, unit + integration tests in CI; integration tests against PostgreSQL 14–19.

@@ -45,10 +45,10 @@ Each phase has a prompt in `prompts/`. Tick a box only when its code, tests and 
 - [x] graceful shutdown, cleanup on start
 
 ## Phase 8: container image and monitoring bundle (prompt 08)
-- [ ] Dockerfile (multi-stage, non-root, pg client, small), `.dockerignore`
-- [ ] Docker Compose demo with a backup cron, Prometheus, Grafana, Alertmanager
-- [ ] Grafana dashboard, alert rules, `promtool` tests in CI
-- [ ] end-to-end CI job: good backup passes, broken backup fails
+- [x] Dockerfile (multi-stage, non-root, pg client, small), `.dockerignore`
+- [x] Docker Compose demo with a backup cron, Prometheus, Grafana, Alertmanager
+- [x] Grafana dashboard, alert rules, `promtool` tests in CI
+- [x] end-to-end CI job: good backup passes, broken backup fails
 
 ## Phase 9: Kubernetes (prompt 09)
 - [ ] `external` engine with the safety checks from SPEC §6

@@ -6,8 +6,8 @@ into a throwaway PostgreSQL instance, runs checks against the restored data, rem
 reports the result as an exit code, a JSON report, Prometheus metrics and notifications. It does not make
 backups; it verifies the ones you already have.
 
-> **Work in progress.** `restorecheck run` and the daemon `restorecheck serve` work, with reports, metrics and
-> notifications; the container image, Kubernetes support and releases are being built. The requirements are in
+> **Work in progress.** `restorecheck run` and the daemon `restorecheck serve` work, with reports, metrics,
+> notifications, a container image and a monitoring bundle; Kubernetes support and releases are being built. The requirements are in
 > [docs/SPEC.md](docs/SPEC.md) and the roadmap is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Quick start
@@ -55,6 +55,32 @@ To keep it running instead, give targets a cron `schedule` and start `restoreche
 target on its schedule (in `TZ`, default UTC) and serves Prometheus metrics, `/healthz` and `/readyz` on
 `metrics.listen` (default `0.0.0.0:9187`). `SIGHUP` reloads the configuration; `SIGTERM` lets running restores
 finish first. Details: [SPEC §9](docs/SPEC.md#9-daemon-mode-serve).
+
+## Container image
+
+The image runs `restorecheck serve` as a non-root user and works with a read-only root filesystem. Until
+images are published, build it with `make image`:
+
+```sh
+docker run -d --name restorecheck \
+  --read-only --tmpfs /tmp \
+  --group-add "$(stat -c %g /var/run/docker.sock)" \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v "$PWD/restorecheck.yaml:/etc/restorecheck/restorecheck.yaml:ro" \
+  -v "$PWD/backups:/backups:ro" \
+  -p 127.0.0.1:9187:9187 \
+  restorecheck:dev
+```
+
+The source path in the configuration is the path inside the container (`/backups` here). The same image
+runs one verification with `docker run --rm --no-healthcheck … restorecheck:dev run`. Details:
+[SPEC §10](docs/SPEC.md#10-distribution).
+
+## Demo and monitoring
+
+[`examples/compose`](examples/compose) starts a database, a backup job, `restorecheck serve`, Prometheus,
+Alertmanager and Grafana with one `docker compose up`, and breaks a backup on request to show the alert.
+[`monitoring/`](monitoring) holds the Grafana dashboard and the Prometheus alert rules with their tests.
 
 ## License
 

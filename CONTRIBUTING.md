@@ -28,6 +28,10 @@ uv run pre-commit install        # run the same checks as CI before every commit
 | `make test-integration` | integration tests (need Docker) |
 | `make fmt` | format the code and apply safe lint fixes |
 | `uv run restorecheck --help` | run the CLI from the working tree |
+| `make image` | build the container image `restorecheck:dev` (needs Docker) |
+| `make lint-docker` | lint the `Dockerfile` with hadolint (needs Docker) |
+| `make test-rules` | check and unit-test the alert rules and the demo's Prometheus and Alertmanager configuration (needs Docker) |
+| `make e2e` | run the Compose demo end to end: a good backup passes, a broken one fails (needs Docker; on Linux set `DOCKER_GID`, see `examples/compose/README.md`) |
 
 On Windows and macOS, Docker Desktop does not route container addresses to the host, so the
 end-to-end `run` tests are skipped there. To run every integration test, run them in a Linux
