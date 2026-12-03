@@ -1,0 +1,10 @@
+# Allowlist: the build context holds only what the image is built from, so local configuration,
+# environment files, dumps and editor or tool files can never end up in it.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src/
+!docker/
+**/__pycache__

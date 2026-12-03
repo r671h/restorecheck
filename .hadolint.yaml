@@ -1,0 +1,5 @@
+ignored:
+  # Apt package versions are not pinned: the PostgreSQL repository keeps only the newest minor
+  # release of each package, so a pinned version would break the build at every patch release.
+  # The base image is pinned by digest instead.
+  - DL3008
