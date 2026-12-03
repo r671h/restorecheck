@@ -76,3 +76,79 @@ jobs:
         run: uv sync
       - name: Integration tests
         run: make test-integration
+
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint the Dockerfile
+        run: make lint-docker
+      - name: Check the PostgreSQL repository key
+        run: |
+          fingerprint=$(gpg --show-keys --with-colons docker/pgdg.asc | awk -F: '$1 == "fpr" { print $10; exit }')
+          test "${fingerprint}" = "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: restorecheck:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          image=restorecheck:ci
+          docker run --rm --read-only --tmpfs /tmp "${image}" version
+          test "$(docker run --rm --entrypoint id "${image}" -u)" = 10001
+          docker run --rm --entrypoint pg_restore "${image}" --version | grep 'PostgreSQL) 19\.'
+          docker run --rm --entrypoint psql "${image}" --version | grep 'PostgreSQL) 19\.'
+          test "$(docker image inspect "${image}" --format '{{json .Config.Entrypoint}}')" = '["tini","--","restorecheck"]'
+      - name: Report the image size
+        run: |
+          size=$(docker image inspect restorecheck:ci --format '{{.Size}}')
+          echo "Image size (uncompressed): $((size / 1000000)) MB" >> "${GITHUB_STEP_SUMMARY}"
+
+  monitoring:
+    name: Monitoring rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check and test the alert rules and the demo configuration
+        run: make test-rules
+
+  e2e:
+    name: End-to-end demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the demo end to end
+        run: |
+          # restorecheck runs as a non-root user and needs the group of the Docker socket.
+          DOCKER_GID=$(stat -c %g /var/run/docker.sock)
+          export DOCKER_GID
+          make e2e
+      - name: Collect the logs
+        if: failure()
+        run: docker compose -f examples/compose/compose.yaml logs --no-color --timestamps > compose.log 2>&1 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: compose-logs
+          path: compose.log
+          retention-days: 7
+      - name: Stop the demo
+        if: always()
+        run: docker compose -f examples/compose/compose.yaml down -v --remove-orphans
