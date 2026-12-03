@@ -344,7 +344,10 @@ answer (4xx is not retried). A notification failure is logged without the URL an
   longer than `shutdown_grace`.
 - **On start**: remove leftovers of a previous crash as `cleanup` does, but only those older than the longest
   `restore.timeout` of the docker targets plus 5 minutes: younger ones may belong to a `run` in progress. If
-  Docker is unreachable, this is logged and `/readyz` reports it.
+  Docker is unreachable, this is logged and `/readyz` reports it. With `state.path`, targets the state file knows
+  export their last run at once (`last_run_timestamp_seconds`, `last_run_success`, `last_run_status`,
+  `last_success_timestamp_seconds`, `backup_size_bytes`), so a restart does not leave `/metrics` without them
+  until each target's next run; the other series follow that run. A reload does the same for targets it adds.
 
 ## 10. Distribution
 - **PyPI** package `restorecheck` (`pipx install restorecheck`).

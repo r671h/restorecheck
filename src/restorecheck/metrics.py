@@ -8,6 +8,7 @@ and/or pushes to a Pushgateway (one group per target); ``serve`` exposes the sam
 import base64
 import threading
 from collections.abc import Callable, Iterable, Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit, urlunsplit
@@ -18,7 +19,8 @@ from prometheus_client.metrics_core import Metric
 from pydantic import SecretStr
 
 from restorecheck import __version__
-from restorecheck.checks.results import TargetResult
+from restorecheck.checks.results import Status, TargetResult
+from restorecheck.state import TargetState
 
 STATUSES: Final = ("passed", "failed", "error")
 PUSH_JOB: Final = "restorecheck"
@@ -152,14 +154,32 @@ class RunMetrics:
             ):
                 metric.remove_by_labels({"target": target})
 
+    def seed(self, target: str, state: TargetState) -> None:
+        """Show what the state file knows about a target until it runs again.
+
+        A restarted ``serve`` would otherwise export nothing for a target until its next scheduled
+        run, up to a day later, and alerts on the age of the last run would misfire. Durations,
+        the backup age and the checks are not in the state file and appear after the next run.
+        """
+        with self._lock:
+            success_at = state.last_success.at if state.last_success else None
+            self._set_last_run(target, state.last_status, state.last_run_at, success_at)
+            if state.last_backup is not None:
+                self.backup_size.labels(target).set(state.last_backup.size)
+
+    def _set_last_run(
+        self, target: str, status: Status, finished_at: datetime, success_at: datetime | None
+    ) -> None:
+        self.last_run_timestamp.labels(target).set(finished_at.timestamp())
+        self.last_run_success.labels(target).set(1 if status == "passed" else 0)
+        if success_at is not None:
+            self.last_success_timestamp.labels(target).set(success_at.timestamp())
+        for name in STATUSES:
+            self.last_run_status.labels(target, name).set(1 if status == name else 0)
+
     def _record(self, result: TargetResult) -> None:
         target = result.target
-        self.last_run_timestamp.labels(target).set(result.finished_at.timestamp())
-        self.last_run_success.labels(target).set(1 if result.status == "passed" else 0)
-        if result.last_success_at is not None:
-            self.last_success_timestamp.labels(target).set(result.last_success_at.timestamp())
-        for status in STATUSES:
-            self.last_run_status.labels(target, status).set(1 if result.status == status else 0)
+        self._set_last_run(target, result.status, result.finished_at, result.last_success_at)
         if result.backup is not None:
             age = result.started_at - result.backup.modified_at
             self.backup_age.labels(target).set(age.total_seconds())

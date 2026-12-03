@@ -13,6 +13,7 @@ from pydantic import SecretStr
 from restorecheck import __version__
 from restorecheck.checks.results import AssertionResult
 from restorecheck.metrics import RunMetrics, push, write_textfile
+from restorecheck.state import BackupSeen, Success, TargetState
 from tests.unit.outputs.samples import ERROR, FAILED, PASSED, RUN
 
 EXPECTED = {
@@ -203,3 +204,31 @@ def test_concurrent_records_keep_every_target() -> None:
     for result in results:
         labels = {"target": result.target}
         assert metrics.registry.get_sample_value("restorecheck_last_run_success", labels) == 1.0
+
+
+def test_seed_shows_the_last_run_known_from_the_state_file() -> None:
+    metrics = RunMetrics()
+    state = TargetState(
+        last_status="failed",
+        last_run_at=PASSED.finished_at,
+        last_backup=BackupSeen(name="shop.dump", size=4096),
+        last_success=Success(at=PASSED.started_at, backup_size=8192),
+    )
+    metrics.seed("shop", state)
+    metrics.seed("wiki", TargetState(last_status="passed", last_run_at=PASSED.finished_at))
+    value = metrics.registry.get_sample_value
+    assert value("restorecheck_last_run_timestamp_seconds", {"target": "shop"}) == (
+        PASSED.finished_at.timestamp()
+    )
+    assert value("restorecheck_last_run_success", {"target": "shop"}) == 0.0
+    assert value("restorecheck_last_run_status", {"target": "shop", "status": "failed"}) == 1.0
+    assert value("restorecheck_last_success_timestamp_seconds", {"target": "shop"}) == (
+        PASSED.started_at.timestamp()
+    )
+    assert value("restorecheck_backup_size_bytes", {"target": "shop"}) == 4096.0
+    # Nothing the state file does not hold: no durations, ages, checks or counted runs.
+    assert value("restorecheck_backup_age_seconds", {"target": "shop"}) is None
+    assert value("restorecheck_runs_total", {"target": "shop", "result": "failed"}) is None
+    assert value("restorecheck_last_run_success", {"target": "wiki"}) == 1.0
+    assert value("restorecheck_last_success_timestamp_seconds", {"target": "wiki"}) is None
+    assert value("restorecheck_backup_size_bytes", {"target": "wiki"}) is None

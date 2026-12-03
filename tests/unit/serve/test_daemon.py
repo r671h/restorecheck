@@ -17,7 +17,7 @@ from restorecheck.checks.results import RunResult
 from restorecheck.config import RestorecheckConfig, Target
 from restorecheck.errors import InfrastructureError
 from restorecheck.serve.daemon import Daemon, SocketWakeup, signal_handlers
-from restorecheck.state import StateStore
+from restorecheck.state import StateStore, TargetState
 from tests.unit.serve.helpers import (
     T0,
     THREAD_TIMEOUT,
@@ -256,6 +256,32 @@ def test_an_invalid_reload_keeps_the_previous_configuration(
     assert sample(daemon, "restorecheck_config_reload_success") == 0.0
     failure = next(log for log in logs if log["log_level"] == "error")
     assert failure["event"] == "configuration not reloaded, keeping the previous one"
+
+
+def test_metrics_start_from_the_state_file(build: Build, wakeup: FakeWakeup) -> None:
+    known = {
+        "shop": TargetState(last_status="passed", last_run_at=T0 - timedelta(hours=20)),
+        "retired": TargetState(last_status="failed", last_run_at=T0 - timedelta(days=9)),
+    }
+    daemon = build(make_config({"name": "shop"}), state=StateStore(None, known))
+    expected = (T0 - timedelta(hours=20)).timestamp()
+    assert sample(daemon, "restorecheck_last_run_timestamp_seconds", target="shop") == expected
+    assert sample(daemon, "restorecheck_last_run_success", target="shop") == 1.0
+    # Only configured targets are exported.
+    assert sample(daemon, "restorecheck_last_run_success", target="retired") is None
+
+
+def test_a_reload_fills_the_metrics_of_added_targets(
+    build: Build, wakeup: FakeWakeup, tmp_path: Path
+) -> None:
+    known = {"wiki": TargetState(last_status="failed", last_run_at=T0 - timedelta(hours=3))}
+    daemon = build(make_config({"name": "shop"}), state=StateStore(None, known))
+    assert sample(daemon, "restorecheck_last_run_success", target="wiki") is None
+    (tmp_path / "restorecheck.yaml").write_text(NEW_CONFIG, encoding="utf-8")
+    daemon.request_reload()
+    stop_on_wait(daemon, wakeup)
+    daemon.run()
+    assert sample(daemon, "restorecheck_last_run_success", target="wiki") == 0.0
 
 
 # Shutdown ----------------------------------------------------------------------------------------

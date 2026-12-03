@@ -11,7 +11,7 @@ import signal
 import socket
 import sys
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -121,6 +121,7 @@ class Daemon:
             registry=self.metrics.registry,
         )
         self._reload_success.set(1)
+        self._seed_metrics(self.config.targets)
         self._execute: Execute = self.execute or self._verify
         self.scheduler = Scheduler(self.config.targets, self.tz, self.clock.now())
         self.dispatcher = Dispatcher(
@@ -260,13 +261,22 @@ class Daemon:
         restart = _needs_restart(self.config, config)
         if restart:
             _log.warning("these settings change only after a restart", settings=restart)
-        for name in {t.name for t in self.config.targets} - {t.name for t in config.targets}:
+        known = {t.name for t in self.config.targets}
+        for name in known - {t.name for t in config.targets}:
             self.metrics.forget(name)
+        self._seed_metrics([t for t in config.targets if t.name not in known])
         self.config = config
         self.scheduler.replace(config.targets, self.clock.now())
         self._reload_success.set(1)
         _log.info("configuration reloaded", targets=len(config.targets))
         self._log_schedule()
+
+    def _seed_metrics(self, targets: Sequence[Target]) -> None:
+        # Targets the state file knows report their last run before they run again.
+        for target in targets:
+            state = self.state.get(target.name)
+            if state is not None:
+                self.metrics.seed(target.name, state)
 
     def _log_schedule(self) -> None:
         next_runs = self.scheduler.next_runs()
