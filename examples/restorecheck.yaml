@@ -68,3 +68,11 @@ state:
 
 report:
   json_path: /var/lib/restorecheck/last-report.json   # optional
+
+serve:                                # `restorecheck serve` only (section 9)
+  max_concurrent: 1                   # restores running at the same time
+  shutdown_grace: 5m                  # SIGTERM waits this long for running restores
+
+# api:                                # POST /run/{target} on metrics.listen; off by default
+#   enable_trigger: true
+#   token: ${RESTORECHECK_API_TOKEN}  # bearer token, at least 16 characters

@@ -40,9 +40,9 @@ Each phase has a prompt in `prompts/`. Tick a box only when its code, tests and 
 - [x] notifications: Telegram, Slack, webhook; `failure | always | change`; errors never change the exit code
 
 ## Phase 7: `serve` (prompt 07)
-- [ ] cron scheduler, per-target lock, `max_concurrent`
-- [ ] `/metrics`, `/healthz`, `/readyz`, optional authenticated `POST /run/{target}`
-- [ ] graceful shutdown, cleanup on start
+- [x] cron scheduler, per-target lock, `max_concurrent`
+- [x] `/metrics`, `/healthz`, `/readyz`, optional authenticated `POST /run/{target}`
+- [x] graceful shutdown, cleanup on start
 
 ## Phase 8: container image and monitoring bundle (prompt 08)
 - [ ] Dockerfile (multi-stage, non-root, pg client, small), `.dockerignore`

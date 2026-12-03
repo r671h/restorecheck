@@ -18,7 +18,7 @@ reports it in a way that fits existing monitoring (Prometheus, alerts, chat noti
 | Mode | Command | Use |
 |---|---|---|
 | One-shot | `restorecheck run [--target NAME]... [--output table\|json] [--fail-fast] [--config FILE]` | cron, CI, Kubernetes CronJob; result as exit code. `--target` repeats; an unknown name is a configuration error (exit 2). `--fail-fast` stops after the first target that does not pass. The report goes to stdout, logs to stderr |
-| Daemon | `restorecheck serve [--config FILE]` | long-running container with a built-in scheduler and `/metrics` |
+| Daemon | `restorecheck serve [--config FILE]` | long-running container with a built-in scheduler and `/metrics` (section 9); exit 0 after a graceful shutdown, 2 for a configuration or `TZ` error at start, 3 if `metrics.listen` cannot be bound |
 | Config check | `restorecheck validate-config [--config FILE]` | CI, before deploying a config; prints a short summary of the targets |
 | Config schema | `restorecheck schema` | prints the JSON Schema of the config file for editors and linters |
 | Cleanup | `restorecheck cleanup [--older-than 1h] [--dry-run]` | removes leftover containers, networks and volumes labelled `restorecheck.managed=true`; `--older-than` keeps recent ones (e.g. a restore running in another process); exit 3 if Docker is unreachable |
@@ -110,6 +110,14 @@ state:
 
 report:
   json_path: /var/lib/restorecheck/last-report.json   # optional
+
+serve:                                # `restorecheck serve` only (section 9)
+  max_concurrent: 1                   # restores running at the same time
+  shutdown_grace: 5m                  # SIGTERM waits this long for running restores
+
+# api:                                # POST /run/{target} on metrics.listen; off by default
+#   enable_trigger: true
+#   token: ${RESTORECHECK_API_TOKEN}  # bearer token, at least 16 characters
 ```
 Rules:
 - `${VAR}` is replaced from the environment; a missing variable is a config error naming the variable
@@ -279,6 +287,7 @@ such as `password`, `token`, `dsn`) and passwords inside URLs are redacted befor
 | `restorecheck_runs_total{result}` | counter |
 | `restorecheck_build_info{version}` | gauge |
 | `restorecheck_notification_errors_total{channel}` (no `target` label) | counter |
+| `restorecheck_config_reload_success` (`serve` only, no `target` label) | gauge |
 The metrics live in a registry of their own: no process or Python runtime metrics and no `_created` series.
 `restorecheck_assertion_success` is 1 only for `passed` (0 for `failed` and `error`); series of checks removed
 from the configuration disappear. `restorecheck_last_success_timestamp_seconds` comes from the state file, so
@@ -303,14 +312,39 @@ answer (4xx is not retried). A notification failure is logged without the URL an
 (`restorecheck_notification_errors_total{channel}`) but never changes the exit code.
 
 ## 9. Daemon mode (`serve`)
-- Built-in scheduler from each target's cron `schedule` (in `TZ`, default UTC). Targets without a schedule are
-  not run by `serve`.
-- One run per target at a time (a slow run is not started twice); a global `max_concurrent` (default 1)
-  because restores are heavy.
-- HTTP: `/metrics`, `/healthz` (process alive), `/readyz` (config loaded, Docker reachable when needed),
-  `POST /run/{target}` disabled unless `api.enable_trigger: true` with a bearer token.
-- Graceful shutdown on SIGTERM: stop scheduling, let a running restore finish up to a grace period, clean up.
-- On start: `cleanup` of leftovers from a previous crash.
+- **Schedules**: each target's cron `schedule`, read in the time zone of `TZ` (an IANA name such as
+  `Europe/Berlin`, default UTC, so daylight saving time is followed); an unknown zone is a configuration error.
+  Targets without a schedule are not run by the scheduler, only by the trigger below. **Missed runs are not made
+  up for**: when the process was stopped or the host slept through several occurrences, the target runs once and
+  the number of skipped occurrences is logged.
+- **One run per target at a time**: a target that is queued or running is not queued again (the skipped
+  occurrence is logged). `serve.max_concurrent` (default 1) limits how many restores run at once, because
+  restores are heavy; the others wait in a queue. Every run of a target has its own run id and publishes its
+  outputs (section 8) when it ends, so `report.json_path` holds the latest run.
+- **HTTP** on `metrics.listen` (`[::]:9187` for IPv6):
+
+  | Request | Answer |
+  |---|---|
+  | `GET /metrics` | the metrics of section 8 |
+  | `GET /healthz` | 200 while the process is alive |
+  | `GET /readyz` | 200 when Docker answers a ping (asked only if a target uses the docker engine; 5 s timeout, the answer is cached for 10 s); 503 with the reason otherwise and during shutdown |
+  | `POST /run/{target}` | 404 unless `api.enable_trigger: true`; 401 without `Authorization: Bearer <api.token>` (compared in constant time); then 404 for an unknown target, 409 if it is queued or running, 503 during shutdown, 202 when queued |
+
+  Other methods get 405 and other paths 404. A client has 10 s to send its request. Requests are logged at
+  debug level with method, path and status only, never headers or the query string.
+- **Reload** on `SIGHUP` (not on Windows): a valid file replaces targets, schedules (an unchanged schedule keeps
+  its next run), checks, outputs and `api` at once; running restores finish with the configuration they started
+  with; series of removed targets disappear from `/metrics`. `serve.max_concurrent`, `metrics.listen` and `state`
+  only change after a restart, which is logged. An invalid file is logged and the previous configuration stays;
+  `restorecheck_config_reload_success` is 0 until a reload succeeds.
+- **Graceful shutdown** on `SIGTERM` or `SIGINT`: stop scheduling, drop queued runs, let running restores finish
+  within `serve.shutdown_grace` (default 5m), then remove their containers, networks and volumes by run id and
+  give the runs up to 30 s to record the error; stop HTTP and exit 0. A second signal ends the grace period at
+  once. The stop timeout of the container runtime (`docker stop -t`, `terminationGracePeriodSeconds`) must be
+  longer than `shutdown_grace`.
+- **On start**: remove leftovers of a previous crash as `cleanup` does, but only those older than the longest
+  `restore.timeout` of the docker targets plus 5 minutes: younger ones may belong to a `run` in progress. If
+  Docker is unreachable, this is logged and `/readyz` reports it.
 
 ## 10. Distribution
 - **PyPI** package `restorecheck` (`pipx install restorecheck`).

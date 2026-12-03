@@ -6,9 +6,9 @@ into a throwaway PostgreSQL instance, runs checks against the restored data, rem
 reports the result as an exit code, a JSON report, Prometheus metrics and notifications. It does not make
 backups; it verifies the ones you already have.
 
-> **Work in progress.** `restorecheck run` works; reports to files, metrics, notifications, the daemon mode,
-> the container image and releases are being built. The requirements are in [docs/SPEC.md](docs/SPEC.md)
-> and the roadmap is in [docs/PLAN.md](docs/PLAN.md).
+> **Work in progress.** `restorecheck run` and the daemon `restorecheck serve` work, with reports, metrics and
+> notifications; the container image, Kubernetes support and releases are being built. The requirements are in
+> [docs/SPEC.md](docs/SPEC.md) and the roadmap is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Quick start
 
@@ -50,6 +50,11 @@ echo "exit code: $?"             # 0 passed, 1 backup is bad, 2 config error, 3 
 restorecheck finds the newest matching backup, restores it into a container that only it can reach (no
 published ports, removed afterwards), runs the checks and exits with the result, ready for cron, CI or a
 Kubernetes CronJob. [`examples/restorecheck.yaml`](examples/restorecheck.yaml) shows every setting.
+
+To keep it running instead, give targets a cron `schedule` and start `restorecheck serve`: it verifies each
+target on its schedule (in `TZ`, default UTC) and serves Prometheus metrics, `/healthz` and `/readyz` on
+`metrics.listen` (default `0.0.0.0:9187`). `SIGHUP` reloads the configuration; `SIGTERM` lets running restores
+finish first. Details: [SPEC §9](docs/SPEC.md#9-daemon-mode-serve).
 
 ## License
 

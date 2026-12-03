@@ -59,6 +59,9 @@ def test_example_loads() -> None:
     assert config.metrics.listen == "0.0.0.0:9187"
     assert config.state is not None
     assert config.state.path == "/var/lib/restorecheck/state.json"
+    assert config.serve.max_concurrent == 1
+    assert config.serve.shutdown_grace == timedelta(minutes=5)
+    assert not config.api.enable_trigger
 
 
 def test_example_names_every_variable_it_needs() -> None:
