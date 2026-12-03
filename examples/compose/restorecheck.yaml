@@ -1,0 +1,42 @@
+# Configuration of the demo: verify the newest dump of the shop database every minute.
+version: 1
+
+targets:
+  - name: shop
+    schedule: "* * * * *"
+    source:
+      type: local
+      path: /backups
+      pattern: "shop-*.dump"
+    restore:
+      postgres_image: postgres:19-alpine
+      database: shop
+      roles: [shop]                   # owner of the tables in the dump
+      timeout: 5m
+      memory_limit: 512m
+    assertions:
+      max_backup_age: 10m             # the backup job runs every minute
+      min_tables: 3
+      tables:
+        customers: { min_rows: 500 }
+        orders: { min_rows: 5000 }
+      freshness:
+        - table: orders
+          column: created_at
+          max_age: 7d
+      sql:
+        - name: no orphan order lines
+          query: "select count(*) = 0 from order_lines l left join orders o on o.id = l.order_id where o.id is null"
+
+state:
+  path: /var/lib/restorecheck/state.json
+
+report:
+  json_path: /var/lib/restorecheck/last-report.json
+
+serve:
+  shutdown_grace: 2m
+
+api:
+  enable_trigger: true                # POST /run/shop, used by e2e.sh
+  token: ${RESTORECHECK_API_TOKEN}

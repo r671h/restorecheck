@@ -1,0 +1,107 @@
+# restorecheck demo: a database, a backup job, restorecheck serve and the monitoring stack.
+# Start with `docker compose up -d --build`; README.md explains what to look at.
+# Every port is bound to 127.0.0.1 only.
+name: restorecheck-demo
+
+x-postgres-image: &postgres-image postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+
+services:
+  postgres:
+    image: *postgres-image
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shop-demo-password}
+    volumes:
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  backup:
+    image: *postgres-image
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/usr/local/bin/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: shop
+      PGDATABASE: shop
+      PGPASSWORD: ${POSTGRES_PASSWORD:-shop-demo-password}
+      BACKUP_INTERVAL: "60"
+      BACKUP_KEEP: "5"
+    volumes:
+      - ./backup.sh:/usr/local/bin/backup.sh:ro
+      - backups:/backups
+    healthcheck:
+      # Healthy once the first dump exists, so restorecheck starts with something to verify.
+      test: ["CMD-SHELL", "ls /backups/shop-*.dump > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  restorecheck:
+    build:
+      context: ../..
+    image: restorecheck:demo
+    depends_on:
+      backup:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    # The Docker socket belongs to root:root on Docker Desktop and to root:docker on Linux; on
+    # Linux start with DOCKER_GID=$(stat -c %g /var/run/docker.sock).
+    group_add:
+      - "${DOCKER_GID:-0}"
+    environment:
+      RESTORECHECK_API_TOKEN: ${RESTORECHECK_API_TOKEN:-demo-token-change-me-0123456789}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./restorecheck.yaml:/etc/restorecheck/restorecheck.yaml:ro
+      - backups:/backups:ro
+      - restorecheck-state:/var/lib/restorecheck
+    ports:
+      - "127.0.0.1:9187:9187"
+    # Longer than serve.shutdown_grace, so a running restore can finish on `docker compose stop`.
+    stop_grace_period: 3m
+
+  prometheus:
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../../monitoring/prometheus/alerts.yml:/etc/prometheus/rules/alerts.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "127.0.0.1:9093:9093"
+
+  grafana:
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-grafana-demo-password}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/restorecheck.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../../monitoring/grafana:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  postgres-data:
+  backups:
+  restorecheck-state:

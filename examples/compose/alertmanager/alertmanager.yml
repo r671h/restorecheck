@@ -1,0 +1,11 @@
+# The demo shows alerts in the Alertmanager UI only. Add a receiver with email_configs,
+# slack_configs or webhook_configs to send them somewhere.
+route:
+  receiver: demo
+  group_by: [alertname, target]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+
+receivers:
+  - name: demo
