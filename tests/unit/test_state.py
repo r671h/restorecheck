@@ -1,5 +1,6 @@
 import io
 import json
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -109,3 +110,20 @@ def test_failed_write_keeps_the_old_file_and_is_only_logged(
     assert path.read_bytes() == before
     assert json.loads(stream.getvalue())["event"] == "could not write the state file"
     assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
+
+
+def test_concurrent_records_all_reach_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    store = StateStore.load(path)
+    names = [f"t{number}" for number in range(16)]
+    threads = [
+        threading.Thread(target=store.record, args=(_result("passed", 1, target=name),))
+        for name in names
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    reloaded = StateStore.load(path)
+    assert all(reloaded.get(name) is not None for name in names)
+    assert list(tmp_path.iterdir()) == [path]

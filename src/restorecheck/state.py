@@ -7,6 +7,7 @@ directory, fsync, rename), so a crash never leaves a half-written file.
 """
 
 import json
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -48,11 +49,16 @@ class _StateFile(_Model):
 
 
 class StateStore:
-    """Reads the state at start-up and rewrites it after every target."""
+    """Reads the state at start-up and rewrites it after every target.
+
+    ``serve`` records targets from several worker threads; a lock keeps each update and the file
+    written after it consistent.
+    """
 
     def __init__(self, path: Path | None, targets: dict[str, TargetState] | None = None) -> None:
         self._path = path
         self._targets = dict(targets or {})
+        self._lock = threading.Lock()
 
     @classmethod
     def disabled(cls) -> "StateStore":
@@ -82,19 +88,20 @@ class StateStore:
         return state.last_success.backup_size if state and state.last_success else None
 
     def record(self, result: TargetResult) -> None:
-        previous = self._targets.get(result.target)
         backup = result.backup
-        success = previous.last_success if previous else None
-        if result.status == "passed" and backup is not None:
-            success = Success(at=result.finished_at, backup_size=backup.size)
-        self._targets[result.target] = TargetState(
-            last_status=result.status,
-            last_run_at=result.finished_at,
-            last_backup=BackupSeen(name=backup.name, size=backup.size) if backup else None,
-            last_success=success,
-        )
-        if self._path is not None:
-            self._save(self._path)
+        with self._lock:
+            previous = self._targets.get(result.target)
+            success = previous.last_success if previous else None
+            if result.status == "passed" and backup is not None:
+                success = Success(at=result.finished_at, backup_size=backup.size)
+            self._targets[result.target] = TargetState(
+                last_status=result.status,
+                last_run_at=result.finished_at,
+                last_backup=BackupSeen(name=backup.name, size=backup.size) if backup else None,
+                last_success=success,
+            )
+            if self._path is not None:
+                self._save(self._path)
 
     def _save(self, path: Path) -> None:
         document = _StateFile(targets=self._targets).model_dump(mode="json")
