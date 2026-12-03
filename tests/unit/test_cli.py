@@ -1,6 +1,7 @@
 import json
 import re
 import runpy
+import signal
 import sys
 from importlib.metadata import version
 from pathlib import Path
@@ -9,8 +10,9 @@ import pytest
 from typer.testing import CliRunner
 
 from restorecheck.cli import app
+from restorecheck.errors import InfrastructureError
+from restorecheck.serve.daemon import Daemon
 
-STUB_COMMANDS = ["serve"]
 VALID_CONFIG = """\
 version: 1
 targets:
@@ -61,24 +63,13 @@ def test_no_arguments_shows_help_as_a_usage_error(runner: CliRunner) -> None:
     assert "Usage" in _plain(result.output)
 
 
-@pytest.mark.parametrize("command", STUB_COMMANDS)
-def test_unimplemented_commands_exit_2(runner: CliRunner, command: str) -> None:
-    result = runner.invoke(app, [command])
-    assert result.exit_code == 2
-    assert result.stderr == f"{command}: not implemented yet\n"
-    assert result.stdout == ""
-
-
 def test_shared_options_are_accepted_after_the_command(runner: CliRunner) -> None:
     result = runner.invoke(
         app,
         ["serve", "--config", "custom.yaml", "--log-level", "debug", "--log-format", "json"],
     )
     assert result.exit_code == 2
-    log_line, message = result.stderr.splitlines()
-    event = json.loads(log_line)
-    assert (event["command"], event["config"]) == ("serve", "custom.yaml")
-    assert message == "serve: not implemented yet"
+    assert result.stderr == "configuration file not found: custom.yaml\n"
 
 
 def test_options_fall_back_to_environment_variables(runner: CliRunner) -> None:
@@ -88,20 +79,23 @@ def test_options_fall_back_to_environment_variables(runner: CliRunner) -> None:
         "RESTORECHECK_LOG_FORMAT": "json",
     }
     result = runner.invoke(app, ["serve"], env=env)
-    event = json.loads(result.stderr.splitlines()[0])
-    assert event["config"] == "from-env.yaml"
+    assert result.stderr == "configuration file not found: from-env.yaml\n"
+    result = runner.invoke(app, ["serve"], env={"RESTORECHECK_LOG_FORMAT": "xml"})
+    assert result.exit_code == 2
+    assert "RESTORECHECK_LOG_FORMAT" in _plain(result.stderr)
 
 
-def test_config_defaults_to_restorecheck_yaml(runner: CliRunner) -> None:
-    result = runner.invoke(app, ["serve", "--log-level", "debug", "--log-format", "json"])
-    event = json.loads(result.stderr.splitlines()[0])
-    assert event["config"] == "restorecheck.yaml"
+def test_config_defaults_to_restorecheck_yaml(
+    runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["serve"])
+    assert result.stderr == "configuration file not found: restorecheck.yaml\n"
 
 
 def test_invalid_log_format_is_a_usage_error(runner: CliRunner) -> None:
     result = runner.invoke(app, ["run", "--log-format", "xml"])
     assert result.exit_code == 2
-    assert "not implemented yet" not in result.stderr
     assert "--log-format" in _plain(result.stderr)
 
 
@@ -172,3 +166,50 @@ def test_python_dash_m_runs_the_cli(
         runpy.run_module("restorecheck", run_name="__main__")
     assert exit_info.value.code == 0
     assert capsys.readouterr().out == f"restorecheck {version('restorecheck')}\n"
+
+
+@pytest.fixture
+def config_file(tmp_path: Path) -> Path:
+    path = tmp_path / "restorecheck.yaml"
+    path.write_text(VALID_CONFIG, encoding="utf-8")
+    return path
+
+
+SERVE_ENV = {"S3": "https://minio.internal:9000", "DSN": "postgresql://app:pw@db/wiki"}
+
+
+def test_serve_rejects_an_unknown_time_zone(runner: CliRunner, config_file: Path) -> None:
+    env = {**SERVE_ENV, "TZ": "Mars/Olympus_Mons"}
+    result = runner.invoke(app, ["serve", "-c", str(config_file)], env=env)
+    assert result.exit_code == 2
+    assert result.stderr == "unknown time zone in TZ: Mars/Olympus_Mons\n"
+
+
+def test_serve_runs_the_daemon_with_signal_handlers(
+    runner: CliRunner, config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[object] = []
+
+    def run(daemon: Daemon) -> None:
+        seen.append(signal.getsignal(signal.SIGTERM))
+        seen.append(daemon.config.targets[0].name)
+
+    monkeypatch.setattr(Daemon, "run", run)
+    before = signal.getsignal(signal.SIGTERM)
+    result = runner.invoke(app, ["serve", "-c", str(config_file)], env={**SERVE_ENV, "TZ": "UTC"})
+    assert result.exit_code == 0, result.stderr
+    assert seen[0] is not before
+    assert seen[1] == "shop-db"
+    assert signal.getsignal(signal.SIGTERM) is before
+
+
+def test_serve_exits_3_when_it_cannot_listen(
+    runner: CliRunner, config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run(_daemon: Daemon) -> None:
+        raise InfrastructureError("cannot listen on 0.0.0.0:9187: address already in use")
+
+    monkeypatch.setattr(Daemon, "run", run)
+    result = runner.invoke(app, ["serve", "-c", str(config_file)], env=SERVE_ENV)
+    assert result.exit_code == 3
+    assert result.stderr == "cannot listen on 0.0.0.0:9187: address already in use\n"

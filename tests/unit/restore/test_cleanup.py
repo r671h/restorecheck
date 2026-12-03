@@ -8,7 +8,8 @@ from typer.testing import CliRunner
 
 from restorecheck.cli import app
 from restorecheck.errors import EngineError
-from restorecheck.restore.cleanup import Leftover, find_leftovers, remove_leftovers
+from restorecheck.restore.cleanup import Leftover, find_leftovers, remove_leftovers, remove_runs
+from tests.unit.serve.helpers import FakeDocker, Item
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 
@@ -175,3 +176,36 @@ def test_cleanup_rejects_a_bad_duration(docker_client: _Client) -> None:
     result = CliRunner().invoke(app, ["cleanup", "--older-than", "soon"])
     assert result.exit_code == 2
     assert not docker_client.closed
+
+
+def test_remove_runs_removes_only_what_the_given_runs_created() -> None:
+    def item(kind: str, name: str, run_id: str, managed: bool = True) -> Item:
+        labels = {"restorecheck.run_id": run_id}
+        if managed:
+            labels["restorecheck.managed"] = "true"
+        return Item(kind, name, NOW, labels)
+
+    mine = [
+        item("container", "a", "run-a"),
+        item("network", "a", "run-a"),
+        item("volume", "a", "run-a"),
+    ]
+    theirs = [item("container", "b", "run-b"), item("container", "c", "run-a", managed=False)]
+    docker = FakeDocker([*mine, *theirs])
+    assert remove_runs(docker(timedelta(seconds=1)), ["run-a"]) == []
+    assert [entry.removed for entry in mine] == [True, True, True]
+    assert [entry.removed for entry in theirs] == [False, False]
+    assert docker.filters[0] == {
+        "label": ["restorecheck.managed=true", "restorecheck.run_id=run-a"]
+    }
+
+
+def test_remove_runs_without_docker_is_an_engine_error() -> None:
+    docker = FakeDocker()
+    docker.containers.list = _unreachable  # type: ignore[method-assign]
+    with pytest.raises(EngineError, match="Docker is not reachable"):
+        remove_runs(docker(timedelta(seconds=1)), ["run-a"])
+
+
+def _unreachable(**_options: object) -> list[Item]:
+    raise DockerException("connection refused")

@@ -171,3 +171,35 @@ def test_push_turns_url_credentials_into_basic_auth(gateway: str) -> None:
 def test_push_failure_raises_oserror() -> None:
     with pytest.raises(OSError):  # noqa: PT011 - urllib raises several OSError subclasses
         push(SecretStr("http://127.0.0.1:1"), [PASSED])
+
+
+def test_forget_drops_every_series_of_a_target() -> None:
+    metrics = RunMetrics()
+    metrics.record(PASSED)
+    metrics.record(FAILED)
+    metrics.forget("shop")
+    metrics.forget("never-recorded")
+    text = generate_latest(metrics.registry).decode()
+    assert 'target="shop"' not in text
+    assert 'target="billing"' in text
+    # A later run of the same name starts from scratch.
+    metrics.record(PASSED)
+    assert (
+        metrics.registry.get_sample_value(
+            "restorecheck_runs_total", {"target": "shop", "result": "passed"}
+        )
+        == 1.0
+    )
+
+
+def test_concurrent_records_keep_every_target() -> None:
+    metrics = RunMetrics()
+    results = [replace(PASSED, target=f"t{number}") for number in range(16)]
+    threads = [threading.Thread(target=metrics.record, args=(result,)) for result in results]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    for result in results:
+        labels = {"target": result.target}
+        assert metrics.registry.get_sample_value("restorecheck_last_run_success", labels) == 1.0

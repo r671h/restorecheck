@@ -1,19 +1,18 @@
 """Command-line interface (SPEC §3).
 
-``serve`` is a placeholder that exits with code 2 until it is implemented; every other command
-works. Options shared by several commands are defined once as ``Annotated`` types and accepted
-after the command name, e.g. ``restorecheck run --config restorecheck.yaml``.
+Options shared by several commands are defined once as ``Annotated`` types and accepted after the
+command name, e.g. ``restorecheck run --config restorecheck.yaml``.
 """
 
 import json
 import os
 from collections.abc import Sequence
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import Annotated
 
-import structlog
 import typer
 from rich.console import Console
 
@@ -28,13 +27,15 @@ from restorecheck.config import (
     load_config,
 )
 from restorecheck.config.units import parse_duration
-from restorecheck.errors import ConfigError, EngineError, ExitCode
+from restorecheck.errors import ConfigError, EngineError, ExitCode, InfrastructureError
 from restorecheck.logging import LogFormat, LogLevel, configure_logging
 from restorecheck.outputs import publish
 from restorecheck.report import render_table, to_json
 from restorecheck.restore.cleanup import find_leftovers, remove_leftovers
 from restorecheck.restore.docker_engine import connect
 from restorecheck.runner import Runner
+from restorecheck.scheduler import schedule_timezone
+from restorecheck.serve.daemon import Daemon, SocketWakeup, signal_handlers
 from restorecheck.state import StateStore
 
 DOCKER_API_TIMEOUT = timedelta(seconds=60)
@@ -91,19 +92,6 @@ class OutputFormat(StrEnum):
     JSON = "json"
 
 
-def _not_implemented(
-    command: str,
-    log_level: LogLevel,
-    log_format: LogFormat,
-    **context: object,
-) -> NoReturn:
-    configure_logging(log_level, log_format)
-    structlog.get_logger().debug("command invoked", command=command, **context)
-    typer.echo(f"{command}: not implemented yet", err=True)
-    # Nothing ran, which is what code 2 means for a configuration error (SPEC §3).
-    raise typer.Exit(code=ExitCode.CONFIG_ERROR)
-
-
 @app.command()
 def run(
     config: ConfigOption = DEFAULT_CONFIG_PATH,
@@ -158,8 +146,35 @@ def serve(
     log_level: LogLevelOption = LogLevel.INFO,
     log_format: LogFormatOption = LogFormat.AUTO,
 ) -> None:
-    """Run as a daemon: verify targets on their schedules and serve /metrics."""
-    _not_implemented("serve", log_level, log_format, config=str(config))
+    """Run as a daemon: verify targets on their schedules and serve /metrics.
+
+    Schedules are read in the time zone of TZ (default UTC). SIGHUP reloads the configuration;
+    SIGTERM or Ctrl+C stops after running restores finish, within serve.shutdown_grace.
+    """
+    configure_logging(log_level, log_format)
+    try:
+        loaded = load_config(config, os.environ)
+        tz = schedule_timezone(os.environ)
+    except ConfigError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=exc.exit_code) from None
+    state = StateStore.load(Path(loaded.state.path)) if loaded.state else StateStore.disabled()
+    with closing(SocketWakeup()) as wakeup:
+        daemon = Daemon(
+            config=loaded,
+            config_path=config,
+            environ=os.environ,
+            tz=tz,
+            clock=SystemClock(),
+            state=state,
+            wakeup=wakeup,
+        )
+        try:
+            with signal_handlers(daemon):
+                daemon.run()
+        except InfrastructureError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=exc.exit_code) from None
 
 
 @app.command()

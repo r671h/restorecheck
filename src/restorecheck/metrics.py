@@ -2,10 +2,11 @@
 
 Metrics live in a registry of their own, without the process and platform collectors, so a textfile
 or a Pushgateway group contains restorecheck's metrics only. ``run`` writes a node_exporter textfile
-and/or pushes to a Pushgateway (one group per target); ``serve`` will expose the same registry.
+and/or pushes to a Pushgateway (one group per target); ``serve`` exposes the same registry.
 """
 
 import base64
+import threading
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Final
@@ -44,7 +45,10 @@ class _Registry(CollectorRegistry):
 
 
 class RunMetrics:
-    """The metric set of SPEC §8 in a registry of its own."""
+    """The metric set of SPEC §8 in a registry of its own.
+
+    In ``serve`` several workers record results into one instance, so recording is serialised.
+    """
 
     def __init__(self) -> None:
         self.registry: CollectorRegistry = _Registry(auto_describe=True)
@@ -124,8 +128,31 @@ class RunMetrics:
         )
         self.build_info.labels(version=__version__).set(1)
         self._assertions: dict[str, set[str]] = {}
+        self._lock = threading.Lock()
 
     def record(self, result: TargetResult) -> None:
+        with self._lock:
+            self._record(result)
+
+    def forget(self, target: str) -> None:
+        """Drop every series of a target that is no longer configured, so it stops alerting."""
+        with self._lock:
+            self._assertions.pop(target, None)
+            for metric in (
+                self.last_run_timestamp,
+                self.last_run_success,
+                self.last_success_timestamp,
+                self.last_run_status,
+                self.backup_age,
+                self.backup_size,
+                self.restore_duration,
+                self.run_duration,
+                self.assertion_success,
+                self.runs,
+            ):
+                metric.remove_by_labels({"target": target})
+
+    def _record(self, result: TargetResult) -> None:
         target = result.target
         self.last_run_timestamp.labels(target).set(result.finished_at.timestamp())
         self.last_run_success.labels(target).set(1 if result.status == "passed" else 0)
