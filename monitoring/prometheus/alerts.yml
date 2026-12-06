@@ -45,8 +45,8 @@ groups:
         annotations:
           summary: "The newest backup of {{ $labels.target }} is {{ $value | humanizeDuration }} old"
           description: >-
-            No backup of {{ $labels.target }} newer than 26 hours was seen by its last verification.
-            The backup job may have stopped or may be writing to another location.
+            The newest backup of {{ $labels.target }} that its last verification found is now older
+            than 26 hours. The backup job may have stopped or may be writing to another location.
           runbook: >-
             Check that the backup job ran and succeeded, that it writes where the target's source
             looks (path or bucket, prefix and pattern), and that its clock is right. Use the

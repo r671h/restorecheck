@@ -82,7 +82,7 @@ tests:
               target: shop
             exp_annotations:
               summary: "The newest backup of shop is 1d 3h 0m 0s old"
-              description: "No backup of shop newer than 26 hours was seen by its last verification. The backup job may have stopped or may be writing to another location."
+              description: "The newest backup of shop that its last verification found is now older than 26 hours. The backup job may have stopped or may be writing to another location."
               runbook: "Check that the backup job ran and succeeded, that it writes where the target's source looks (path or bucket, prefix and pattern), and that its clock is right. Use the max_backup_age check of the target to fail the verification itself as well."
 
   - name: no success in 48 hours is critical
