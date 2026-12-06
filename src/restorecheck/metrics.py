@@ -33,15 +33,22 @@ Handler = Callable[[str, str, float | None, list[tuple[str, str]], bytes], Calla
 
 
 class _Registry(CollectorRegistry):
-    """A registry without prometheus_client's ``*_created`` series.
+    """A registry without prometheus_client's ``*_created`` series, collected consistently.
 
-    They hold the time a counter or histogram was created: in a one-shot ``run`` that is just the
-    process start, and SPEC §8 lists the exact series restorecheck exposes. Filtering here keeps
-    the library's process-wide settings untouched.
+    The created series hold the time a counter or histogram was created: in a one-shot ``run``
+    that is just the process start, and SPEC §8 lists the exact series restorecheck exposes.
+    Filtering here keeps the library's process-wide settings untouched. Collecting under the lock
+    that recording takes means a scrape never sees half of a result, e.g. two statuses set to 1.
     """
 
+    def __init__(self, record_lock: threading.Lock) -> None:
+        super().__init__(auto_describe=True)
+        self._record_lock = record_lock
+
     def collect(self) -> Iterator[Metric]:
-        for metric in super().collect():
+        with self._record_lock:
+            metrics = list(super().collect())
+        for metric in metrics:
             metric.samples = [s for s in metric.samples if not s.name.endswith("_created")]
             yield metric
 
@@ -53,7 +60,8 @@ class RunMetrics:
     """
 
     def __init__(self) -> None:
-        self.registry: CollectorRegistry = _Registry(auto_describe=True)
+        self._lock = threading.Lock()
+        self.registry: CollectorRegistry = _Registry(self._lock)
         registry = self.registry
         self.last_run_timestamp = Gauge(
             "restorecheck_last_run_timestamp_seconds",
@@ -130,7 +138,6 @@ class RunMetrics:
         )
         self.build_info.labels(version=__version__).set(1)
         self._assertions: dict[str, set[str]] = {}
-        self._lock = threading.Lock()
 
     def record(self, result: TargetResult) -> None:
         with self._lock:

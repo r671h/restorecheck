@@ -232,3 +232,20 @@ def test_seed_shows_the_last_run_known_from_the_state_file() -> None:
     assert value("restorecheck_last_run_success", {"target": "wiki"}) == 1.0
     assert value("restorecheck_last_success_timestamp_seconds", {"target": "wiki"}) is None
     assert value("restorecheck_backup_size_bytes", {"target": "wiki"}) is None
+
+
+def test_a_scrape_waits_until_a_result_is_recorded() -> None:
+    metrics = RunMetrics()
+    scraped = threading.Event()
+
+    def scrape() -> None:
+        generate_latest(metrics.registry)
+        scraped.set()
+
+    # Holding the lock stands for a result halfway recorded.
+    with metrics._lock:
+        thread = threading.Thread(target=scrape)
+        thread.start()
+        assert not scraped.wait(0.2)
+    assert scraped.wait(10)
+    thread.join()
