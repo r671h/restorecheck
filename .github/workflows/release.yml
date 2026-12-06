@@ -1,0 +1,279 @@
+name: Release
+
+# On main, release-please keeps a release pull request up to date; merging it tags the release, and
+# this workflow then publishes it. A pre-release tag (vX.Y.Z-rc.N) publishes a release candidate the
+# same way, except to PyPI.
+on:
+  push:
+    branches: [main]
+    tags: ["v*-*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release pull request
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  version:
+    name: Version
+    needs: release-please
+    # always(): on a tag push the release-please job is skipped.
+    if: always() && (needs.release-please.outputs.created == 'true' || github.ref_type == 'tag')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - name: Work out the version
+        id: version
+        env:
+          RELEASE_TAG: ${{ needs.release-please.outputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          tag="${RELEASE_TAG}"
+          if [[ "${REF_TYPE}" == tag ]]; then tag="${REF_NAME}"; fi
+          version="${tag#v}"
+          if [[ ! "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::${tag} is not a release tag"
+            exit 1
+          fi
+          prerelease=false
+          if [[ "${version}" == *-* ]]; then prerelease=true; fi
+          {
+            echo "tag=${tag}"
+            echo "version=${version}"
+            echo "prerelease=${prerelease}"
+          } >> "${GITHUB_OUTPUT}"
+
+  github-release:
+    name: GitHub pre-release
+    needs: version
+    # release-please creates the release of a stable version; a pre-release tag gets one here.
+    if: always() && needs.version.result == 'success' && needs.version.outputs.prerelease == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --verify-tag --prerelease \
+            --title "${TAG}" --notes "Release candidate ${TAG}: for testing, not for production."
+
+  image:
+    name: Container image
+    needs: [version, github-release]
+    if: >-
+      always() && needs.version.result == 'success'
+      && contains(fromJSON('["success", "skipped"]'), needs.github-release.result)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # the SBOM goes onto the release
+      packages: write # push to GHCR
+      id-token: write # keyless signature and attestations
+      attestations: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/restorecheck
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.version }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+          persist-credentials: false
+      - name: Set the version
+        # A release commit already carries it; a pre-release tag does not.
+        run: sed -i "0,/^version = .*/s//version = \"${VERSION}\"/" pyproject.toml
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build for the scan
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: restorecheck:scan
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Scan for fixable HIGH and CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: restorecheck:scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Tags and labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.VERSION }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.VERSION }},enable=${{ env.PRERELEASE == 'false' }}
+            type=raw,value=latest,enable=${{ env.PRERELEASE == 'false' }}
+      - name: Build and push (amd64, arm64)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            REVISION=${{ github.sha }}
+            CREATED=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Provenance and SBOM are attached as GitHub attestations below instead.
+          provenance: false
+          sbom: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+      - name: Attest the build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: restorecheck-${{ env.VERSION }}-image.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Attest the SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: restorecheck-${{ env.VERSION }}-image.spdx.json
+          push-to-registry: true
+      - name: Attach the SBOM to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${TAG}" "restorecheck-${VERSION}-image.spdx.json" --repo "${GITHUB_REPOSITORY}" --clobber
+
+  pypi:
+    name: Python package
+    needs: [version, github-release]
+    if: >-
+      always() && needs.version.result == 'success'
+      && contains(fromJSON('["success", "skipped"]'), needs.github-release.result)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/project/restorecheck/
+    permissions:
+      contents: write # the distributions go onto the release
+      id-token: write # trusted publishing to PyPI
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Set the version
+        run: sed -i "0,/^version = .*/s//version = \"${VERSION}\"/" pyproject.toml
+      - name: Build the sdist and the wheel
+        run: uv build
+      - name: Check the distributions
+        run: uvx twine@7.0.0 check --strict dist/*
+      - name: Attach the distributions to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+      - name: Publish to PyPI
+        # Release candidates stop here: PyPI keeps every upload for ever.
+        if: needs.version.outputs.prerelease == 'false'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  chart:
+    name: Helm chart
+    needs: [version, image]
+    # After the image: the chart's default image tag is its appVersion.
+    if: always() && needs.image.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the packaged chart goes onto the release
+      packages: write # push to GHCR
+      id-token: write # keyless signature
+    env:
+      CHARTS: ghcr.io/${{ github.repository_owner }}/charts
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - name: Package
+        run: helm package charts/restorecheck --version "${VERSION}" --app-version "${VERSION}" --destination dist
+      - name: Push
+        id: push
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          echo "${REGISTRY_TOKEN}" | helm registry login ghcr.io --username "${ACTOR}" --password-stdin
+          helm push "dist/restorecheck-${VERSION}.tgz" "oci://${CHARTS}" 2>&1 | tee push.log
+          digest=$(grep -o 'sha256:[0-9a-f]\{64\}' push.log | head -n 1)
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "${CHARTS}/restorecheck@${DIGEST}"
+      - name: Attach the chart to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${TAG}" "dist/restorecheck-${VERSION}.tgz" --repo "${GITHUB_REPOSITORY}" --clobber
