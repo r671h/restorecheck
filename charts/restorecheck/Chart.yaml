@@ -4,8 +4,8 @@ description: Prove that database backups can be restored, on a schedule in Kuber
 type: application
 # Native sidecar containers (an init container with restartPolicy: Always) need Kubernetes 1.29.
 kubeVersion: ">=1.29.0-0"
-version: 0.1.0
-appVersion: "0.0.0"
+version: 0.1.0  # x-release-please-version
+appVersion: "0.0.0"  # x-release-please-version
 home: https://github.com/r671h/restorecheck
 sources:
   - https://github.com/r671h/restorecheck
