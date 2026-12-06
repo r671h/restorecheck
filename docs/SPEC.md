@@ -378,9 +378,19 @@ answer (4xx is not retried). A notification failure is logged without the URL an
     repository, whose signing key is part of the source tree; the `external` engine needs them.
   - `HEALTHCHECK` asks `/healthz` (`RESTORECHECK_HEALTHCHECK_URL` changes the address); start a one-shot
     `run` with `--no-healthcheck`.
-- **Helm chart** (OCI in GHCR): a CronJob per target (or one CronJob for all), PostgreSQL as a **native sidecar**
-  (init container with `restartPolicy: Always`, Kubernetes 1.29+) for the `external` engine, Secret
-  references for credentials, a ServiceMonitor and a PrometheusRule (optional), a Grafana dashboard ConfigMap.
+- **Helm chart** `charts/restorecheck` (OCI in GHCR), described in [`docs/kubernetes.md`](kubernetes.md):
+  - `mode: cronjob` (default): a CronJob per target running `restorecheck run` (`concurrencyPolicy: Forbid`,
+    `backoffLimit: 0`, `activeDeadlineSeconds` from the restore timeout plus 15 minutes); `mode: serve`: one
+    Deployment with `restorecheck serve`, a Service and an optional ServiceMonitor.
+  - PostgreSQL as a **native sidecar** (init container with `restartPolicy: Always`, Kubernetes 1.29+) with
+    its data on an `emptyDir`, listening on 127.0.0.1, and a random password from a Secret the chart
+    generates; restorecheck restores into it with the `external` engine (`recreate_database`, a database
+    `verify-<target>`), so the Job ends with restorecheck's result.
+  - Credentials only from existing Secrets (`env` with `secretKeyRef`); both containers non-root, read-only
+    root filesystem, no capabilities, seccomp `RuntimeDefault`, no service account token.
+  - Optional PrometheusRule (the alerts of `monitoring/`), Grafana dashboard ConfigMap for the Grafana
+    sidecar, a PersistentVolumeClaim for the state files; `values.schema.json`, NOTES and a README from
+    helm-docs.
 - **Examples**: Docker Compose demo in `examples/compose` (PostgreSQL + a backup job + restorecheck serve +
   Prometheus + Alertmanager + Grafana, with a script that breaks a backup), systemd timer, Kubernetes (kind)
   demo, GitHub Actions usage.

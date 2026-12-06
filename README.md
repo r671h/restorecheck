@@ -7,8 +7,8 @@ reports the result as an exit code, a JSON report, Prometheus metrics and notifi
 backups; it verifies the ones you already have.
 
 > **Work in progress.** `restorecheck run` and the daemon `restorecheck serve` work, with reports, metrics,
-> notifications, a container image and a monitoring bundle; Kubernetes support and releases are being built. The requirements are in
-> [docs/SPEC.md](docs/SPEC.md) and the roadmap is in [docs/PLAN.md](docs/PLAN.md).
+> notifications, a container image, a monitoring bundle and a Helm chart; releases are being built. The
+> requirements are in [docs/SPEC.md](docs/SPEC.md) and the roadmap is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Quick start
 
@@ -75,6 +75,12 @@ docker run -d --name restorecheck \
 The source path in the configuration is the path inside the container (`/backups` here). The same image
 runs one verification with `docker run --rm --no-healthcheck … restorecheck:dev run`. Details:
 [SPEC §10](docs/SPEC.md#10-distribution).
+
+## Kubernetes
+
+The Helm chart in [`charts/restorecheck`](charts/restorecheck) runs a CronJob per target. Each run restores
+into a PostgreSQL sidecar of its own pod, so it needs neither the Docker socket nor a database that outlives
+the run; the Job succeeds or fails with the verification. See [docs/kubernetes.md](docs/kubernetes.md).
 
 ## Demo and monitoring
 

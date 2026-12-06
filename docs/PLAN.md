@@ -51,9 +51,9 @@ Each phase has a prompt in `prompts/`. Tick a box only when its code, tests and 
 - [x] end-to-end CI job: good backup passes, broken backup fails
 
 ## Phase 9: Kubernetes (prompt 09)
-- [ ] `external` engine with the safety checks from SPEC §6
-- [ ] Helm chart: CronJob, native sidecar PostgreSQL, Secrets, ServiceMonitor, PrometheusRule, dashboard
-- [ ] `helm lint`, chart-testing and a kind end-to-end job in CI
+- [x] `external` engine with the safety checks from SPEC §6
+- [x] Helm chart: CronJob, native sidecar PostgreSQL, Secrets, ServiceMonitor, PrometheusRule, dashboard
+- [x] `helm lint`, chart-testing and a kind end-to-end job in CI
 
 ## Phase 10: release pipeline (prompt 10)
 - [ ] release-please (Conventional Commits → version, changelog, GitHub release)

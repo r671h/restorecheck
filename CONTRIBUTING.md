@@ -31,6 +31,8 @@ uv run pre-commit install        # run the same checks as CI before every commit
 | `make image` | build the container image `restorecheck:dev` (needs Docker) |
 | `make lint-docker` | lint the `Dockerfile` with hadolint (needs Docker) |
 | `make test-rules` | check and unit-test the alert rules and the demo's Prometheus and Alertmanager configuration (needs Docker) |
+| `make lint-chart` | lint the Helm chart, validate what it renders and check its README (needs Docker) |
+| `make e2e-kind` | install the chart in the current kind cluster and verify a good and a broken dump (needs Docker, kind, kubectl, helm) |
 | `make e2e` | run the Compose demo end to end: a good backup passes, a broken one fails (needs Docker; on Linux set `DOCKER_GID`, see `examples/compose/README.md`) |
 
 On Windows and macOS, Docker Desktop does not route container addresses to the host, so the
