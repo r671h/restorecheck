@@ -72,7 +72,7 @@
   },
   "panels": [
     {
-      "id": 1,
+      "id": 2,
       "type": "stat",
       "title": "Passing",
       "description": "Targets whose last verification passed.",
@@ -136,7 +136,7 @@
       }
     },
     {
-      "id": 2,
+      "id": 3,
       "type": "stat",
       "title": "Failed",
       "description": "Targets whose newest backup failed its last verification: the backup is bad.",
@@ -204,7 +204,7 @@
       }
     },
     {
-      "id": 3,
+      "id": 4,
       "type": "stat",
       "title": "Could not verify",
       "description": "Targets whose last verification stopped with an error (Docker, storage, timeout).",
@@ -272,7 +272,7 @@
       }
     },
     {
-      "id": 4,
+      "id": 5,
       "type": "stat",
       "title": "Oldest last success",
       "description": "Time since the last passed verification, for the target that waits longest.",
@@ -344,9 +344,9 @@
       }
     },
     {
-      "id": 5,
+      "id": 6,
       "type": "stat",
-      "title": "Notification errors (24h)",
+      "title": "Notification errors",
       "description": "Notifications that could not be delivered in the last 24 hours.",
       "datasource": {
         "type": "prometheus",
@@ -412,7 +412,7 @@
       }
     },
     {
-      "id": 6,
+      "id": 7,
       "type": "table",
       "title": "Status per target",
       "description": "The last verification of each target. Ages count up to now.",
@@ -737,7 +737,7 @@
       }
     },
     {
-      "id": 7,
+      "id": 8,
       "type": "timeseries",
       "title": "Backup age",
       "description": "Age of the newest backup, counted up to now; the line marks 26 hours.",
@@ -816,7 +816,7 @@
       }
     },
     {
-      "id": 8,
+      "id": 9,
       "type": "timeseries",
       "title": "Restore and run duration",
       "description": "How long the last restore took, and the 95th percentile of whole verifications per day.",
@@ -903,7 +903,7 @@
       }
     },
     {
-      "id": 9,
+      "id": 10,
       "type": "table",
       "title": "Checks that did not pass",
       "description": "Checks of the last verification that failed or could not be evaluated.",
@@ -938,6 +938,10 @@
             "excludeByName": {
               "Time": true,
               "Value": true
+            },
+            "indexByName": {
+              "target": 0,
+              "assertion": 1
             }
           }
         }
@@ -984,10 +988,10 @@
       }
     },
     {
-      "id": 10,
+      "id": 1,
       "type": "timeseries",
       "title": "Verifications by result",
-      "description": "Finished verifications per hour.",
+      "description": "Finished verifications per bar (5 minutes or longer, depending on the time range).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1005,7 +1009,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (target, result) (increase(restorecheck_runs_total{target=~\"$target\"}[1h]))",
+          "expr": "sum by (target, result) (increase(restorecheck_runs_total{target=~\"$target\"}[$__interval]))",
           "editorMode": "code",
           "instant": false,
           "range": true,
@@ -1044,7 +1048,53 @@
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".* passed$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".* failed$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".* error$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -1056,7 +1106,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "5m"
     }
   ]
 }
