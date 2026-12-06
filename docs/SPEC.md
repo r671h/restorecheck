@@ -209,10 +209,22 @@ a connection DSN and always cleans up).
   - **restorecheck on a Windows or macOS host, or with Docker Desktop or rootless Docker**: container IPs are not
     reachable from the host, so the run stops before any container is created (exit 3) and the message explains
     how to run restorecheck in a container.
-- `external`: restores into a PostgreSQL the user provides (`dsn: ${RESTORE_DSN}`), e.g. a sidecar in the same
-  Kubernetes pod. Uses `pg_restore`/`psql` from the tool image. Refuses to run on a non-empty database unless
-  `allow_non_empty: true`; drops and recreates the target database before each run only if
-  `recreate_database: true`.
+- `external`: restores into a PostgreSQL the user provides (`dsn: ${RESTORE_DSN}`, a URI or `key=value` string),
+  e.g. a sidecar in the same Kubernetes pod. Uses `pg_restore`/`psql` from the tool image (exit 3 if they are
+  missing); the password reaches them through `PGPASSWORD`, never the command line, and other `PG*` variables
+  of the environment are not passed on. plain-gzip is decompressed by restorecheck and fed to `psql`, without
+  a shell. Every connection has a 10 s connect timeout.
+  - The DSN must name the database; `template0` and `template1` are refused, and with `recreate_database: true`
+    also `postgres` (configuration error, exit 2).
+  - Refuses a database that holds any object outside the system schemas (tables, views, sequences, schemas,
+    functions, types, extensions other than plpgsql) unless `allow_non_empty: true` (exit 3, nothing restored).
+  - `recreate_database: true` drops the database (`WITH (FORCE)` from PostgreSQL 13), creates it from
+    `template0` before the run and drops it again afterwards, so no restored data stays on the server.
+  - The configured roles are created (`NOLOGIN`) on the server before the restore.
+  - Warnings (reported with the result): the client is older than the `pg_dump` that wrote the backup, or the
+    server is older than the one the backup was taken from (read from the archive's table of contents or
+    the plain dump's header).
+  - The timeout covers the restore and the checks; on expiry the client tool is killed (exit 3).
 - Format `auto`: detect by magic bytes (`PGDMP` = custom; gzip magic = plain-gzip; otherwise plain SQL). An
   empty file and the tar format (`pg_dump -Ft`) cannot be restored (failed check, exit 1).
 - Restore errors: every `ERROR` of `pg_restore`/`psql` is classified. Missing roles, extension problems,

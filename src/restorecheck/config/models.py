@@ -10,7 +10,9 @@ from datetime import timedelta
 from typing import Annotated, Final, Literal, Self, get_args
 from urllib.parse import urlsplit
 
+import psycopg
 from croniter import croniter
+from psycopg.conninfo import conninfo_to_dict
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -201,6 +203,10 @@ Source = Annotated[
 ]
 
 
+# The external engine never restores into these; template1 is copied into every new database.
+_TEMPLATE_DATABASES: Final = frozenset({"template0", "template1"})
+
+
 # Restore engines (SPEC §6) -----------------------------------------------------------------------
 
 
@@ -230,6 +236,21 @@ class ExternalRestore(_Model):
     no_owner: bool = False
     allow_non_empty: bool = False
     recreate_database: bool = False
+
+    @model_validator(mode="after")
+    def _safe_database(self) -> Self:
+        # Messages never quote the DSN: it carries the password.
+        try:
+            database = conninfo_to_dict(self.dsn.get_secret_value()).get("dbname")
+        except psycopg.ProgrammingError:
+            raise ValueError("dsn is not a valid PostgreSQL connection string or URI") from None
+        if not database:
+            raise ValueError("dsn must name the database to restore into")
+        if database in _TEMPLATE_DATABASES:
+            raise ValueError(f"dsn names {database}: template databases are never restored into")
+        if self.recreate_database and database == "postgres":
+            raise ValueError("recreate_database never drops the postgres database")
+        return self
 
 
 def _restore_engine(value: object) -> str | None:

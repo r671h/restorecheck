@@ -129,7 +129,11 @@ def test_validate_config_prints_a_summary(runner: CliRunner, tmp_path: Path) -> 
 def test_validate_config_reports_problems_with_exit_2(runner: CliRunner, tmp_path: Path) -> None:
     path = tmp_path / "restorecheck.yaml"
     path.write_text(VALID_CONFIG.replace("min_tables: 10", "min_tables: -1"), encoding="utf-8")
-    result = runner.invoke(app, ["validate-config", "-c", str(path)], env={"S3": "", "DSN": "x"})
+    result = runner.invoke(
+        app,
+        ["validate-config", "-c", str(path)],
+        env={"S3": "", "DSN": "postgresql://app:pw@db/wiki"},
+    )
     assert result.exit_code == 2
     assert result.stdout == ""
     assert result.stderr.splitlines() == [

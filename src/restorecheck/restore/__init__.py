@@ -9,9 +9,9 @@ provides and refuses to touch one that is not empty.
 from typing import assert_never
 
 from restorecheck.config import DockerRestore, ExternalRestore
-from restorecheck.errors import EngineError
 from restorecheck.restore.base import RestoredDatabase, RestoreEngine
 from restorecheck.restore.docker_engine import DockerEngine
+from restorecheck.restore.external_engine import ExternalEngine
 
 
 def open_engine(config: DockerRestore | ExternalRestore) -> RestoreEngine:
@@ -20,9 +20,9 @@ def open_engine(config: DockerRestore | ExternalRestore) -> RestoreEngine:
         case DockerRestore():
             return DockerEngine(config)
         case ExternalRestore():
-            raise EngineError("the external restore engine is not available yet")
+            return ExternalEngine(config)
         case _:
             assert_never(config)
 
 
-__all__ = ["DockerEngine", "RestoreEngine", "RestoredDatabase", "open_engine"]
+__all__ = ["DockerEngine", "ExternalEngine", "RestoreEngine", "RestoredDatabase", "open_engine"]

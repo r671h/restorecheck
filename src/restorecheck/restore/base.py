@@ -28,10 +28,14 @@ class RestoredDatabase:
     duration: timedelta
     warnings: tuple[str, ...] = ()
     """Restore problems that do not make the backup bad, e.g. a role that does not exist."""
+    conninfo: SecretStr | None = None
+    """The complete connection string when the fields above cannot express it (SSL options)."""
 
     @property
     def dsn(self) -> SecretStr:
-        """Connection URI; secret because it carries the password."""
+        """Connection string; secret because it carries the password."""
+        if self.conninfo is not None:
+            return self.conninfo
         password = quote(self.password.get_secret_value(), safe="")
         user, database = quote(self.user, safe=""), quote(self.database, safe="")
         return SecretStr(f"postgresql://{user}:{password}@{self.host}:{self.port}/{database}")
