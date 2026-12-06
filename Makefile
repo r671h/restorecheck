@@ -29,8 +29,9 @@ IMAGE ?= restorecheck:dev
 HADOLINT_IMAGE := hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
 PROMETHEUS_IMAGE := prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
 ALERTMANAGER_IMAGE := prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
-# Git Bash on Windows would otherwise rewrite the container paths below.
-export MSYS_NO_PATHCONV := 1
+# Git Bash on Windows would otherwise rewrite the container paths of these targets. Only these:
+# for other programs, such as curl in e2e, it breaks paths like /dev/null.
+lint-docker test-rules: export MSYS_NO_PATHCONV := 1
 
 image:
 	docker build -t $(IMAGE) .
