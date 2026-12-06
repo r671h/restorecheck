@@ -30,7 +30,9 @@ The `max_backup_age` check of a target fails its verification itself, so `Restor
 a per-target age limit.
 
 `NoSuccessfulRestoreIn48h` needs the time of the last success: `serve` keeps it while it runs and reads it
-from the state file after a restart; `run` needs `state.path` to carry it from one run to the next.
+from the state file after a restart; `run` needs `state.path` to carry it from one run to the next. A target
+that never passed has no such time, so this alert stays silent for it; `RestoreCheckFailed` or
+`RestoreCheckError` fires instead.
 
 ## Dashboard
 

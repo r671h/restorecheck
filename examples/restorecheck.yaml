@@ -59,9 +59,9 @@ notifications:
     url: ${WEBHOOK_URL}               # POSTs the JSON report
 
 metrics:
-  listen: 0.0.0.0:9187                # serve mode
-  textfile: /var/lib/node_exporter/restorecheck.prom   # run mode, optional
-  pushgateway: ${PUSHGATEWAY_URL}     # run mode, optional
+  listen: 0.0.0.0:9187                # serve: /metrics, /healthz, /readyz
+  textfile: /var/lib/node_exporter/restorecheck.prom   # optional, written after every run
+  pushgateway: ${PUSHGATEWAY_URL}     # optional, pushed after every run
 
 state:
   path: /var/lib/restorecheck/state.json   # optional; enables size-drop and change notifications

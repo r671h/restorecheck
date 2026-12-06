@@ -101,9 +101,9 @@ notifications:
     url: ${WEBHOOK_URL}               # POSTs the JSON report
 
 metrics:
-  listen: 0.0.0.0:9187                # serve mode
-  textfile: /var/lib/node_exporter/restorecheck.prom   # run mode, optional
-  pushgateway: ${PUSHGATEWAY_URL}     # run mode, optional
+  listen: 0.0.0.0:9187                # serve: /metrics, /healthz, /readyz
+  textfile: /var/lib/node_exporter/restorecheck.prom   # optional, written after every run
+  pushgateway: ${PUSHGATEWAY_URL}     # optional, pushed after every run
 
 state:
   path: /var/lib/restorecheck/state.json   # optional; enables size-drop and change notifications
@@ -291,8 +291,10 @@ such as `password`, `token`, `dsn`) and passwords inside URLs are redacted befor
 The metrics live in a registry of their own: no process or Python runtime metrics and no `_created` series.
 `restorecheck_assertion_success` is 1 only for `passed` (0 for `failed` and `error`); series of checks removed
 from the configuration disappear. `restorecheck_last_success_timestamp_seconds` comes from the state file, so
-across separate `run` invocations it needs `state.path`. `serve` exposes the metrics on `metrics.listen`; `run`
-can write a node_exporter textfile (temporary file and rename) and/or push to a Pushgateway: one group per target
+across separate `run` invocations it needs `state.path`. `serve` exposes the metrics on `metrics.listen`. After
+every run, `run` and `serve` write a node_exporter textfile (temporary file and rename) and/or push to a
+Pushgateway when these are configured; collect the metrics one way only, or every series reaches Prometheus
+twice. The Pushgateway gets one group per target
 (`job="restorecheck"`, grouping key `target`), each push replacing that target's previous one; credentials in the
 Pushgateway URL are sent as a Basic authorization header and never logged. Notification errors are not pushed,
 as every group would repeat them.
