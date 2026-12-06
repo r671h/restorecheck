@@ -74,6 +74,16 @@ jobs:
           enable-cache: true
       - name: Install dependencies
         run: uv sync
+      - name: Install the PostgreSQL client
+        # The client of the container image, for the tests of the external engine.
+        run: |
+          sudo install -m 0644 docker/pgdg.asc /usr/share/keyrings/pgdg.asc
+          . /etc/os-release
+          printf 'Types: deb\nURIs: https://apt.postgresql.org/pub/repos/apt\nSuites: %s-pgdg\nComponents: main\nSigned-By: /usr/share/keyrings/pgdg.asc\n' \
+            "${VERSION_CODENAME}" | sudo tee /etc/apt/sources.list.d/pgdg.sources > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends postgresql-client-19
+          echo /usr/lib/postgresql/19/bin >> "${GITHUB_PATH}"
       - name: Integration tests
         run: make test-integration
 
