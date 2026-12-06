@@ -1,0 +1,45 @@
+# Values chart-testing lints and renders: one CronJob per target, metrics pushed.
+targets:
+  - name: shop
+    schedule: "0 4 * * *"
+    source:
+      type: s3
+      bucket: backups
+      prefix: shop/
+      pattern: "shop-*.dump"
+      endpoint_url: http://minio:9000
+      region: us-east-1
+    assertions:
+      min_tables: 1
+      tables:
+        orders: {min_rows: 100}
+    restore:
+      timeout: 20m
+      roles: [shop_app]
+    postgres:
+      image: postgres:19-alpine
+  - name: wiki
+    schedule: "30 4 * * *"
+    source:
+      type: s3
+      bucket: backups
+      prefix: wiki/
+      pattern: "*.sql.gz"
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 256Mi}
+env:
+  - name: AWS_ACCESS_KEY_ID
+    valueFrom:
+      secretKeyRef: {name: backup-reader, key: access-key-id}
+  - name: AWS_SECRET_ACCESS_KEY
+    valueFrom:
+      secretKeyRef: {name: backup-reader, key: secret-access-key}
+config:
+  metrics:
+    pushgateway: http://pushgateway.monitoring:9091
+timeZone: Europe/Berlin
+prometheusRule:
+  enabled: true
+dashboard:
+  enabled: true

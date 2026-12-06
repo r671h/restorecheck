@@ -1,0 +1,29 @@
+restorecheck {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }} ({{ .Values.mode }} mode).
+{{- if eq .Values.mode "cronjob" }}
+
+Targets and their CronJobs:
+{{- range .Values.targets }}
+  {{ .name }}: {{ include "restorecheck.fullname" $ | trunc 40 | trimSuffix "-" }}-{{ .name | trunc 11 | trimSuffix "-" }}, schedule "{{ .schedule }}"
+{{- end }}
+
+Verify a target now and read the result:
+
+  kubectl -n {{ .Release.Namespace }} create job verify-now --from=cronjob/<cronjob>
+  kubectl -n {{ .Release.Namespace }} logs -f job/verify-now -c restorecheck
+
+The Job succeeds when the backup passed its checks and fails otherwise.
+{{- if not (and .Values.config.metrics .Values.config.metrics.pushgateway) }}
+CronJobs end after each run: set config.metrics.pushgateway to keep their metrics for Prometheus.
+{{- end }}
+{{- else }}
+
+/metrics, /healthz and /readyz are served at
+  http://{{ include "restorecheck.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.serve.service.port }}
+{{- if not .Values.serviceMonitor.enabled }}
+Set serviceMonitor.enabled to let the Prometheus Operator scrape them.
+{{- end }}
+{{- end }}
+{{- if not .Values.targets }}
+
+WARNING: no targets are configured; set targets in the values.
+{{- end }}

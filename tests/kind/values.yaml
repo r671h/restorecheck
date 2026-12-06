@@ -1,0 +1,36 @@
+# Chart values of the kind test: one target reading dumps from the MinIO of minio.yaml.
+image:
+  repository: restorecheck
+  tag: e2e
+  pullPolicy: Never
+targets:
+  - name: shop
+    schedule: "0 4 * * *"
+    source:
+      type: s3
+      bucket: backups
+      prefix: shop/
+      pattern: "shop-*.dump"
+      endpoint_url: http://minio:9000
+      region: us-east-1
+    assertions:
+      min_tables: 1
+      tables:
+        orders: { min_rows: 1000 }
+    restore:
+      timeout: 10m
+      roles: [shop_app]
+env:
+  - name: AWS_ACCESS_KEY_ID
+    valueFrom:
+      secretKeyRef: { name: minio-credentials, key: access-key-id }
+  - name: AWS_SECRET_ACCESS_KEY
+    valueFrom:
+      secretKeyRef: { name: minio-credentials, key: secret-access-key }
+postgres:
+  image: postgres:19-alpine
+  dataSizeLimit: 1Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+workDirSizeLimit: 1Gi

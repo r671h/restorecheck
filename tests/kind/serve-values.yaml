@@ -1,0 +1,17 @@
+# Added to values.yaml for the serve part of the kind test: one Deployment, a run every minute.
+mode: serve
+targets:
+  - name: shop
+    schedule: "* * * * *"
+    source:
+      type: s3
+      bucket: backups
+      prefix: shop/
+      pattern: "shop-*.dump"
+      endpoint_url: http://minio:9000
+      region: us-east-1
+    assertions:
+      min_tables: 1
+    restore:
+      timeout: 10m
+      roles: [shop_app]

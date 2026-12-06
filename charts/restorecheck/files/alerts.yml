@@ -1,0 +1,98 @@
+# Alert rules for restorecheck metrics (SPEC section 8). They work for `serve` (scraped), the
+# node_exporter textfile and the Pushgateway alike. The thresholds assume daily backups and daily
+# verification; monitoring/README.md explains how to change them.
+groups:
+  - name: restorecheck
+    rules:
+      - alert: RestoreCheckFailed
+        expr: restorecheck_last_run_status{status="failed"} == 1
+        labels:
+          severity: critical
+        annotations:
+          summary: "The backup of {{ $labels.target }} failed its restore check"
+          description: >-
+            The newest backup of {{ $labels.target }} did not restore cleanly or a check against the
+            restored data failed. This backup cannot be relied on.
+          runbook: >-
+            Find the failed checks in /metrics (restorecheck_assertion_success == 0) or in the
+            restorecheck log of the run. A failed restore points to a truncated or corrupt dump, or
+            a dump made by a newer PostgreSQL than the restore image; failed checks point to missing
+            or stale data. Fix the backup job, take a new backup and confirm with
+            `restorecheck run --target {{ $labels.target }}`.
+
+      - alert: RestoreCheckError
+        expr: restorecheck_last_run_status{status="error"} == 1
+        labels:
+          severity: warning
+        annotations:
+          summary: "The backup of {{ $labels.target }} could not be verified"
+          description: >-
+            The last verification of {{ $labels.target }} stopped before it could judge the backup:
+            Docker, the backup storage or the restore timed out or failed. The backup may be fine;
+            it is not verified.
+          runbook: >-
+            Read the error of the run in the restorecheck log. Check that Docker answers
+            (/readyz of `restorecheck serve`), that the backup storage is reachable with the
+            configured credentials and that restore.timeout fits the size of the backup. Then run
+            `restorecheck run --target {{ $labels.target }}`.
+
+      - alert: BackupTooOld
+        expr: >-
+          restorecheck_backup_age_seconds
+          + (time() - restorecheck_last_run_timestamp_seconds) > 26 * 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: "The newest backup of {{ $labels.target }} is {{ $value | humanizeDuration }} old"
+          description: >-
+            The newest backup of {{ $labels.target }} that its last verification found is now older
+            than 26 hours. The backup job may have stopped or may be writing to another location.
+          runbook: >-
+            Check that the backup job ran and succeeded, that it writes where the target's source
+            looks (path or bucket, prefix and pattern), and that its clock is right. Use the
+            max_backup_age check of the target to fail the verification itself as well.
+
+      - alert: NoSuccessfulRestoreIn48h
+        expr: time() - restorecheck_last_success_timestamp_seconds > 48 * 3600
+        labels:
+          severity: critical
+        annotations:
+          summary: "No backup of {{ $labels.target }} restored successfully in {{ $value | humanizeDuration }}"
+          description: >-
+            The last verification of {{ $labels.target }} that passed is older than 48 hours: if the
+            database were lost now, there is no recently proven backup to restore.
+          runbook: >-
+            Look at the alerts that fired before this one for {{ $labels.target }}
+            (RestoreCheckFailed, RestoreCheckError, BackupTooOld) and fix their cause first. With
+            `run`, keep state.path set so the time of the last success survives between runs.
+
+      - alert: RestoreCheckNotRunning
+        expr: absent(restorecheck_build_info)
+        for: 15m
+        labels:
+          severity: warning
+          reason: no_metrics
+        annotations:
+          summary: "No restorecheck metrics are collected"
+          description: >-
+            Prometheus has found no restorecheck metrics for 15 minutes: `serve` is down or not
+            scraped, or the textfile or Pushgateway receives nothing.
+          runbook: >-
+            Check that `restorecheck serve` runs and that Prometheus scrapes metrics.listen, or that
+            the cron job of `restorecheck run` still runs and writes the textfile or pushes.
+
+      - alert: RestoreCheckNotRunning
+        expr: time() - restorecheck_last_run_timestamp_seconds > 26 * 3600
+        for: 15m
+        labels:
+          severity: warning
+          reason: stale
+        annotations:
+          summary: "{{ $labels.target }} was last verified {{ $value | humanizeDuration }} ago"
+          description: >-
+            No verification of {{ $labels.target }} finished in the last 26 hours, although its
+            metrics are still exported.
+          runbook: >-
+            Check the schedule of the target and the restorecheck log for runs that hang. In `serve`
+            a target runs once at a time, so a restore that never ends blocks the next ones; lower
+            restore.timeout if needed. With cron, check that the job still runs.

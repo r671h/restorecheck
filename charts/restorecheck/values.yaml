@@ -1,0 +1,176 @@
+# -- How targets run: `cronjob` creates one CronJob per target running `restorecheck run`;
+# `serve` runs one Deployment with `restorecheck serve`, which schedules every target itself and
+# serves /metrics.
+mode: cronjob
+
+image:
+  # -- Image repository.
+  repository: ghcr.io/r671h/restorecheck
+  # -- Image tag; the chart's appVersion when empty.
+  tag: ""
+  # -- Image pull policy.
+  pullPolicy: IfNotPresent
+
+# -- Secrets for pulling images from private registries.
+imagePullSecrets: []
+
+# -- Overrides the chart name in resource names.
+nameOverride: ""
+# -- Overrides the full resource name prefix.
+fullnameOverride: ""
+
+# -- Targets to verify, as in the `targets` of restorecheck.yaml (name, schedule, source, format,
+# assertions). The chart restores into a PostgreSQL sidecar, so `restore` only takes `timeout`,
+# `roles` and `no_owner`. Per target, `postgres` overrides the sidecar settings below and
+# `resources` those of the restorecheck container. Credentials go into `env` from existing
+# Secrets and are referenced as `${VAR}`.
+# @default -- `[]`
+targets: []
+# - name: shop
+#   schedule: "0 4 * * *"
+#   source:
+#     type: s3
+#     bucket: backups
+#     prefix: shop/
+#     pattern: "shop-*.dump"
+#     region: eu-central-1
+#   assertions:
+#     max_backup_age: 26h
+#     min_tables: 10
+#   restore:
+#     timeout: 30m
+#     roles: [shop_app]
+#   postgres:
+#     image: postgres:17-alpine
+
+# -- Settings merged into every target, as the `defaults` of restorecheck.yaml.
+defaults: {}
+
+# -- Further sections of restorecheck.yaml: `notifications`, `metrics` (`pushgateway`,
+# `textfile`), `report`, `api`. `${VAR}` references are read from the container environment.
+config: {}
+
+# -- Extra environment variables of the restorecheck container, e.g. credentials from existing
+# Secrets with `valueFrom.secretKeyRef`.
+env: []
+# -- Sources of environment variables for the restorecheck container (`secretRef`,
+# `configMapRef`).
+envFrom: []
+
+# -- Time zone of the schedules (an IANA name). In `cronjob` mode it becomes the CronJobs'
+# `timeZone`, in `serve` mode the `TZ` of restorecheck.
+timeZone: ""
+
+# -- Resources of the restorecheck container.
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+# -- Size limit of /tmp, where backups are downloaded before the restore.
+workDirSizeLimit: 20Gi
+
+postgres:
+  # -- Image of the PostgreSQL sidecar the backups are restored into. Its major version must be at
+  # least that of the pg_dump that wrote the backups. In `serve` mode one sidecar serves every
+  # target.
+  image: postgres:17-alpine
+  # -- User and group id of `postgres` in the image: 70 in the alpine images, 999 in the Debian
+  # ones.
+  uid: 70
+  # -- Resources of the sidecar.
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+  # -- Size limit of the data directory.
+  dataSizeLimit: 20Gi
+  # -- Keep the data directory in memory (faster; counts against the memory limit).
+  dataInMemory: false
+  # -- Size of /dev/shm, used by parallel queries.
+  shmSizeLimit: 256Mi
+
+state:
+  # -- An existing PersistentVolumeClaim for the state file, which keeps the size of the last
+  # successful backup and the time of the last success between runs. In `cronjob` mode several
+  # targets can run at once, so the claim needs ReadWriteMany unless they share a node.
+  existingClaim: ""
+
+cronjob:
+  # -- What to do when a run is still going at the next schedule.
+  concurrencyPolicy: Forbid
+  # -- Retries of a failed run; a failed verification is a result, not something to retry.
+  backoffLimit: 0
+  # -- Successful Jobs kept per CronJob.
+  successfulJobsHistoryLimit: 3
+  # -- Failed Jobs kept per CronJob.
+  failedJobsHistoryLimit: 3
+  # -- Seconds after its schedule a missed run may still start.
+  startingDeadlineSeconds: 3600
+  # -- (int) Seconds after which finished Jobs are deleted; empty keeps them for the history limits.
+  ttlSecondsAfterFinished: null
+  # -- (int) Seconds a run may take before Kubernetes stops it; empty: the target's restore timeout
+  # plus 15 minutes for the download and start-up.
+  activeDeadlineSeconds: null
+
+serve:
+  # -- Seconds Kubernetes waits after SIGTERM; longer than `config.serve.shutdown_grace` (5 minutes
+  # by default), so running restores can finish.
+  terminationGracePeriodSeconds: 330
+  # -- An existing Secret with the token of `POST /run/{target}` (at least 16 characters); empty
+  # leaves the trigger disabled.
+  apiTokenSecret:
+    name: ""
+    key: token
+  service:
+    # -- Service type.
+    type: ClusterIP
+    # -- Service port of /metrics, /healthz and /readyz.
+    port: 9187
+
+serviceMonitor:
+  # -- Create a ServiceMonitor for the Prometheus Operator (`serve` mode only; CronJobs push to a
+  # Pushgateway instead, see `config.metrics.pushgateway`).
+  enabled: false
+  # -- Scrape interval.
+  interval: 1m
+  # -- Extra labels, e.g. the one your Prometheus selects ServiceMonitors by.
+  labels: {}
+
+prometheusRule:
+  # -- Create a PrometheusRule with the restorecheck alerts.
+  enabled: false
+  # -- Extra labels, e.g. the one your Prometheus selects rules by.
+  labels: {}
+
+dashboard:
+  # -- Create a ConfigMap with the Grafana dashboard for the Grafana sidecar.
+  enabled: false
+  # -- Labels the Grafana sidecar looks for.
+  labels:
+    grafana_dashboard: "1"
+  # -- Annotations, e.g. the folder for the Grafana sidecar.
+  annotations: {}
+
+serviceAccount:
+  # -- Create a service account; restorecheck needs no access to the Kubernetes API.
+  create: true
+  # -- Name of the service account; generated when empty.
+  name: ""
+  # -- Annotations of the service account, e.g. for IAM roles that read the backups.
+  annotations: {}
+
+# -- Annotations of the pods.
+podAnnotations: {}
+# -- Labels of the pods.
+podLabels: {}
+# -- Node selector of the pods.
+nodeSelector: {}
+# -- Tolerations of the pods.
+tolerations: []
+# -- Affinity of the pods.
+affinity: {}

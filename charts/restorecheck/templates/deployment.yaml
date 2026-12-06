@@ -1,0 +1,43 @@
+{{- if eq .Values.mode "serve" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "restorecheck.fullname" . }}
+  labels:
+    {{- include "restorecheck.labels" . | nindent 4 }}
+spec:
+  # One process schedules every target; a second replica would verify each backup twice.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "restorecheck.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "restorecheck.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include "restorecheck.config" (dict "root" . "targets" .Values.targets "state" "") | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.serve.terminationGracePeriodSeconds }}
+      {{- include "restorecheck.podSpec" (dict
+        "root" .
+        "postgres" .Values.postgres
+        "resources" .Values.resources
+        "args" (list "serve")
+        "configMap" (include "restorecheck.fullname" .)
+        "restartPolicy" "Always"
+        "probes" (dict
+          "ports" (list (dict "name" "http" "containerPort" 9187 "protocol" "TCP"))
+          "livenessProbe" (dict "httpGet" (dict "path" "/healthz" "port" "http") "periodSeconds" 30)
+          "readinessProbe" (dict "httpGet" (dict "path" "/readyz" "port" "http") "periodSeconds" 15)
+        )
+      ) | nindent 6 }}
+{{- end }}

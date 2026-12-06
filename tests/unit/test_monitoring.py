@@ -102,3 +102,16 @@ def test_every_query_selects_the_chosen_targets() -> None:
             # The notification counter has no target label.
             if "notification_errors" not in expr:
                 assert 'target=~"$target"' in expr, panel["title"]
+
+
+@pytest.mark.parametrize(
+    ("bundle", "copy"),
+    [
+        (RULES, ROOT / "charts" / "restorecheck" / "files" / "alerts.yml"),
+        (DASHBOARD, ROOT / "charts" / "restorecheck" / "files" / "restorecheck.json"),
+    ],
+    ids=["rules", "dashboard"],
+)
+def test_the_chart_ships_the_monitoring_bundle_unchanged(bundle: Path, copy: Path) -> None:
+    # Helm reads files inside the chart only, so the chart keeps copies; cp the bundle over them.
+    assert copy.read_bytes() == bundle.read_bytes()

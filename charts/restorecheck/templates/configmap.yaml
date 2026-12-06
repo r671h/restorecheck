@@ -1,0 +1,27 @@
+{{- $root := . -}}
+{{- if eq .Values.mode "serve" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "restorecheck.fullname" . }}
+  labels:
+    {{- include "restorecheck.labels" . | nindent 4 }}
+data:
+  restorecheck.yaml: |
+    {{- include "restorecheck.config" (dict "root" . "targets" .Values.targets "state" (ternary "/var/lib/restorecheck/state.json" "" (ne .Values.state.existingClaim ""))) | nindent 4 }}
+{{- else }}
+{{- range $target := .Values.targets }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "restorecheck.fullname" $root }}-{{ $target.name }}
+  labels:
+    {{- include "restorecheck.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $target.name }}
+data:
+  # One target per CronJob, each with a state file of its own: runs of different targets may overlap.
+  restorecheck.yaml: |
+    {{- include "restorecheck.config" (dict "root" $root "targets" (list $target) "state" (ternary (printf "/var/lib/restorecheck/state-%s.json" $target.name) "" (ne $root.Values.state.existingClaim ""))) | nindent 4 }}
+{{- end }}
+{{- end }}

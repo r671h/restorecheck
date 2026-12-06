@@ -1,0 +1,17 @@
+{{- if eq .Values.mode "serve" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "restorecheck.fullname" . }}
+  labels:
+    {{- include "restorecheck.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.serve.service.type }}
+  selector:
+    {{- include "restorecheck.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.serve.service.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}

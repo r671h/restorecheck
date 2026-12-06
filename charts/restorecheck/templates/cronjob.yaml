@@ -1,0 +1,59 @@
+{{- if eq .Values.mode "cronjob" }}
+{{- $root := . -}}
+{{- range $target := .Values.targets }}
+{{- $postgres := mergeOverwrite (deepCopy $root.Values.postgres) (default (dict) $target.postgres) }}
+{{- $restore := default (dict) $target.restore }}
+{{- $timeout := include "restorecheck.seconds" (default "30m" $restore.timeout) | int }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "restorecheck.fullname" $root | trunc 40 | trimSuffix "-" }}-{{ $target.name | trunc 11 | trimSuffix "-" }}
+  labels:
+    {{- include "restorecheck.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $target.name }}
+spec:
+  schedule: {{ required (printf "targets[%s].schedule is required in cronjob mode" $target.name) $target.schedule | quote }}
+  {{- with $root.Values.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  concurrencyPolicy: {{ $root.Values.cronjob.concurrencyPolicy }}
+  startingDeadlineSeconds: {{ $root.Values.cronjob.startingDeadlineSeconds }}
+  successfulJobsHistoryLimit: {{ $root.Values.cronjob.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $root.Values.cronjob.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "restorecheck.selectorLabels" $root | nindent 8 }}
+        app.kubernetes.io/component: {{ $target.name }}
+    spec:
+      backoffLimit: {{ $root.Values.cronjob.backoffLimit }}
+      activeDeadlineSeconds: {{ default (add $timeout 900) $root.Values.cronjob.activeDeadlineSeconds }}
+      {{- with $root.Values.cronjob.ttlSecondsAfterFinished }}
+      ttlSecondsAfterFinished: {{ . }}
+      {{- end }}
+      template:
+        metadata:
+          labels:
+            {{- include "restorecheck.selectorLabels" $root | nindent 12 }}
+            app.kubernetes.io/component: {{ $target.name }}
+            {{- with $root.Values.podLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          annotations:
+            checksum/config: {{ include "restorecheck.config" (dict "root" $root "targets" (list $target) "state" "") | sha256sum }}
+            {{- with $root.Values.podAnnotations }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        spec:
+          {{- include "restorecheck.podSpec" (dict
+            "root" $root
+            "postgres" $postgres
+            "resources" (default $root.Values.resources $target.resources)
+            "args" (list "run")
+            "configMap" (printf "%s-%s" (include "restorecheck.fullname" $root) $target.name)
+            "restartPolicy" "Never"
+            "probes" (dict)
+          ) | nindent 10 }}
+{{- end }}
+{{- end }}

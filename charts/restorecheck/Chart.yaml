@@ -1,0 +1,20 @@
+apiVersion: v2
+name: restorecheck
+description: Prove that database backups can be restored, on a schedule in Kubernetes
+type: application
+# Native sidecar containers (an init container with restartPolicy: Always) need Kubernetes 1.29.
+kubeVersion: ">=1.29.0-0"
+version: 0.1.0
+appVersion: "0.0.0"
+home: https://github.com/r671h/restorecheck
+sources:
+  - https://github.com/r671h/restorecheck
+keywords:
+  - backup
+  - restore
+  - postgresql
+  - verification
+  - prometheus
+maintainers:
+  - name: Ruslan Hryshchenko
+    url: https://github.com/r671h

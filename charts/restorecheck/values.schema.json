@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "restorecheck chart values",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "resources": {
+      "type": "object",
+      "properties": {
+        "requests": { "type": "object" },
+        "limits": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "quantity": { "type": ["string", "integer"] },
+    "labels": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "postgres": {
+      "type": "object",
+      "properties": {
+        "image": { "type": "string", "minLength": 1 },
+        "uid": { "type": "integer", "minimum": 1 },
+        "resources": { "$ref": "#/definitions/resources" },
+        "dataSizeLimit": { "$ref": "#/definitions/quantity" },
+        "dataInMemory": { "type": "boolean" },
+        "shmSizeLimit": { "$ref": "#/definitions/quantity" }
+      },
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "required": ["name", "source"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9-]+$", "maxLength": 40 },
+        "schedule": { "type": "string" },
+        "source": { "type": "object" },
+        "format": { "enum": ["auto", "custom", "plain", "plain-gzip"] },
+        "assertions": { "type": "object" },
+        "restore": {
+          "description": "The chart restores into its PostgreSQL sidecar; only these settings apply.",
+          "type": "object",
+          "properties": {
+            "timeout": { "type": "string" },
+            "roles": { "type": "array", "items": { "type": "string" } },
+            "no_owner": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        "postgres": { "$ref": "#/definitions/postgres" },
+        "resources": { "$ref": "#/definitions/resources" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "global": { "type": "object" },
+    "mode": { "enum": ["cronjob", "serve"] },
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      },
+      "additionalProperties": false
+    },
+    "imagePullSecrets": { "type": "array" },
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "targets": { "type": "array", "items": { "$ref": "#/definitions/target" } },
+    "defaults": {
+      "description": "Merged into every target; restore settings belong to each target.",
+      "type": "object",
+      "properties": {
+        "schedule": { "type": "string" },
+        "source": { "type": "object" },
+        "format": { "enum": ["auto", "custom", "plain", "plain-gzip"] },
+        "assertions": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "config": {
+      "description": "Further sections of restorecheck.yaml; the chart writes version, targets and state itself.",
+      "type": "object",
+      "not": { "anyOf": [{ "required": ["version"] }, { "required": ["targets"] }, { "required": ["state"] }, { "required": ["defaults"] }] }
+    },
+    "env": { "type": "array" },
+    "envFrom": { "type": "array" },
+    "timeZone": { "type": "string" },
+    "resources": { "$ref": "#/definitions/resources" },
+    "workDirSizeLimit": { "$ref": "#/definitions/quantity" },
+    "postgres": { "$ref": "#/definitions/postgres" },
+    "state": {
+      "type": "object",
+      "properties": { "existingClaim": { "type": "string" } },
+      "additionalProperties": false
+    },
+    "cronjob": {
+      "type": "object",
+      "properties": {
+        "concurrencyPolicy": { "enum": ["Allow", "Forbid", "Replace"] },
+        "backoffLimit": { "type": "integer", "minimum": 0 },
+        "successfulJobsHistoryLimit": { "type": "integer", "minimum": 0 },
+        "failedJobsHistoryLimit": { "type": "integer", "minimum": 0 },
+        "startingDeadlineSeconds": { "type": ["integer", "null"], "minimum": 0 },
+        "ttlSecondsAfterFinished": { "type": ["integer", "null"], "minimum": 0 },
+        "activeDeadlineSeconds": { "type": ["integer", "null"], "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "serve": {
+      "type": "object",
+      "properties": {
+        "terminationGracePeriodSeconds": { "type": "integer", "minimum": 0 },
+        "apiTokenSecret": {
+          "type": "object",
+          "properties": { "name": { "type": "string" }, "key": { "type": "string" } },
+          "additionalProperties": false
+        },
+        "service": {
+          "type": "object",
+          "properties": {
+            "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "serviceMonitor": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "interval": { "type": "string" },
+        "labels": { "$ref": "#/definitions/labels" }
+      },
+      "additionalProperties": false
+    },
+    "prometheusRule": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "labels": { "$ref": "#/definitions/labels" }
+      },
+      "additionalProperties": false
+    },
+    "dashboard": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "labels": { "$ref": "#/definitions/labels" },
+        "annotations": { "$ref": "#/definitions/labels" }
+      },
+      "additionalProperties": false
+    },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string" },
+        "annotations": { "$ref": "#/definitions/labels" }
+      },
+      "additionalProperties": false
+    },
+    "podAnnotations": { "$ref": "#/definitions/labels" },
+    "podLabels": { "$ref": "#/definitions/labels" },
+    "nodeSelector": { "$ref": "#/definitions/labels" },
+    "tolerations": { "type": "array" },
+    "affinity": { "type": "object" }
+  }
+}

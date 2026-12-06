@@ -1,0 +1,35 @@
+# Values chart-testing lints and renders: one Deployment with restorecheck serve, scraped.
+mode: serve
+targets:
+  - name: shop
+    schedule: "0 4 * * *"
+    source:
+      type: s3
+      bucket: backups
+      prefix: shop/
+      pattern: "shop-*.dump"
+    assertions:
+      max_backup_age: 26h
+  - name: wiki
+    schedule: "0 5 * * *"
+    source:
+      type: s3
+      bucket: backups
+      prefix: wiki/
+      pattern: "*.dump"
+config:
+  serve:
+    max_concurrent: 1
+serve:
+  apiTokenSecret:
+    name: restorecheck-api
+serviceMonitor:
+  enabled: true
+  labels:
+    release: prometheus
+prometheusRule:
+  enabled: true
+dashboard:
+  enabled: true
+state:
+  existingClaim: restorecheck-state

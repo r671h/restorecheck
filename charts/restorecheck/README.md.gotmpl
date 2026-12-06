@@ -1,0 +1,84 @@
+{{ template "chart.header" . }}
+
+{{ template "chart.versionBadge" . }}{{ template "chart.typeBadge" . }}{{ template "chart.appVersionBadge" . }}
+
+{{ template "chart.description" . }}: restorecheck restores the newest backup of each target into a
+throwaway PostgreSQL in the same pod, runs its checks and reports the result.
+
+## How it works
+
+- **`cronjob` mode** (default): one CronJob per target. Each run is a pod with two containers:
+  PostgreSQL as a [native sidecar](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/)
+  and `restorecheck run`. The sidecar is ready before restorecheck starts and stops when it exits, so the
+  Job succeeds when the backup passed its checks and fails when it did not. Nothing outlives the pod:
+  the restored data sits in an `emptyDir`.
+- **`serve` mode**: one Deployment with `restorecheck serve`, which schedules every target itself and
+  serves `/metrics`, `/healthz` and `/readyz`; one PostgreSQL sidecar serves every target, each in a
+  database of its own that is dropped after the run.
+
+Both run as non-root users with a read-only root filesystem, no capabilities and the `RuntimeDefault`
+seccomp profile; the sidecar listens on the pod's loopback only. Credentials come from existing Secrets
+through `env`, never from the values. The architecture and the reasons for it are in
+[docs/kubernetes.md](https://github.com/r671h/restorecheck/blob/main/docs/kubernetes.md).
+
+Needs Kubernetes 1.29 or newer.
+
+## Install
+
+```sh
+helm install restorecheck charts/restorecheck --namespace restorecheck --create-namespace -f values.yaml
+```
+
+A minimal `values.yaml` for backups in S3:
+
+```yaml
+targets:
+  - name: shop
+    schedule: "0 4 * * *"
+    source:
+      type: s3
+      bucket: backups
+      prefix: shop/
+      pattern: "shop-*.dump"
+      region: eu-central-1
+    assertions:
+      max_backup_age: 26h
+      min_tables: 10
+    restore:
+      roles: [shop_app]
+postgres:
+  image: postgres:17-alpine   # at least the major version of the pg_dump that wrote the backups
+env:
+  - name: AWS_ACCESS_KEY_ID
+    valueFrom:
+      secretKeyRef: { name: backup-reader, key: access-key-id }
+  - name: AWS_SECRET_ACCESS_KEY
+    valueFrom:
+      secretKeyRef: { name: backup-reader, key: secret-access-key }
+config:
+  metrics:
+    pushgateway: http://pushgateway.monitoring:9091
+prometheusRule:
+  enabled: true
+dashboard:
+  enabled: true
+```
+
+Run a target now and read its result:
+
+```sh
+kubectl -n restorecheck create job verify-now --from=cronjob/restorecheck-shop
+kubectl -n restorecheck logs -f job/verify-now -c restorecheck
+```
+
+## Metrics
+
+CronJob pods end after each run, so their metrics go to a Pushgateway (`config.metrics.pushgateway`);
+with `serve`, enable `serviceMonitor` instead. `prometheusRule` and `dashboard` install the alert rules
+and the Grafana dashboard of the [monitoring bundle](https://github.com/r671h/restorecheck/tree/main/monitoring).
+For the time of the last success to survive between CronJob runs, give the chart a volume for the state
+file (`state.existingClaim`).
+
+{{ template "chart.requirementsSection" . }}
+
+{{ template "chart.valuesSection" . }}
