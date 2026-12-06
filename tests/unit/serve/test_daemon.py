@@ -332,6 +332,14 @@ def test_restores_running_after_the_grace_period_are_removed(
     assert wakeup.waits == [60.0, 60.0, 60.0, 30.0]
     assert (running.removed, other.removed) == (True, False)
     assert any(log["event"] == "exiting with runs unfinished" for log in logs)
+    # When the stopped run returns, its result is neither exported nor sent.
+    with capture_logs() as late:
+        runs.release.set()
+        assert daemon.dispatcher.wait_idle(THREAD_TIMEOUT)
+    assert sample(daemon, "restorecheck_last_run_success", target="shop") is None
+    assert [log["event"] for log in late if log["log_level"] == "warning"] == [
+        "restore stopped by the shutdown, no result"
+    ]
 
 
 def test_a_second_stop_request_does_not_wait_for_the_grace_period(

@@ -1,5 +1,6 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -295,3 +296,15 @@ def test_no_targets_is_a_pass(tmp_path: Path) -> None:
 
 
 Factory = Callable[..., Any]
+
+
+def test_a_cancelled_run_is_neither_recorded_nor_reported(tmp_path: Path) -> None:
+    store = StateStore.load(tmp_path / "state.json")
+    # The containers were removed from outside, so the restore fails with a Docker error.
+    engine = FakeEngine(EngineError("Docker failed during the restore (NotFound)"))
+    runner, _ = _runner(tmp_path, engine=engine, state=store)
+    runner = replace(runner, cancelled=lambda: True)
+    result = runner.run([_target(), _target("wiki")])
+    assert result.targets == ()
+    assert store.get("shop") is None
+    assert not (tmp_path / "state.json").exists()

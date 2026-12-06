@@ -49,6 +49,9 @@ class Runner:
     connect: ConnectionFactory = connect
     workspace: WorkspaceFactory = private_directory
     new_run_id: Callable[[], str] = field(default=lambda: uuid.uuid4().hex)
+    # True once the run was stopped from outside, e.g. serve removing the containers of restores
+    # still running when its shutdown grace period ends.
+    cancelled: Callable[[], bool] = field(default=lambda: False)
 
     def run(self, targets: Sequence[Target], *, fail_fast: bool = False) -> RunResult:
         run_id = self.new_run_id()
@@ -58,6 +61,11 @@ class Runner:
         for target in targets:
             previous = self.state.get(target.name)
             result = self._run_target(target, run_id)
+            if self.cancelled():
+                # The outcome of a stopped restore says nothing about the backup: recording it
+                # would turn a restart into a failed verification.
+                _log.warning("run cancelled, its result is discarded", target=target.name)
+                break
             self.state.record(result)
             recorded = self.state.get(target.name)
             result = replace(

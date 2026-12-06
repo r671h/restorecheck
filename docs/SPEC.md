@@ -339,8 +339,8 @@ answer (4xx is not retried). A notification failure is logged without the URL an
   `restorecheck_config_reload_success` is 0 until a reload succeeds.
 - **Graceful shutdown** on `SIGTERM` or `SIGINT`: stop scheduling, drop queued runs, let running restores finish
   within `serve.shutdown_grace` (default 5m), then remove their containers, networks and volumes by run id and
-  give the runs up to 30 s to record the error; stop HTTP and exit 0. A second signal ends the grace period at
-  once. The stop timeout of the container runtime (`docker stop -t`, `terminationGracePeriodSeconds`) must be
+  give the runs up to 30 s to end; such runs are not recorded, exported or notified, since their outcome says
+  nothing about the backup. Then stop HTTP and exit 0. A second signal ends the grace period at once. The stop timeout of the container runtime (`docker stop -t`, `terminationGracePeriodSeconds`) must be
   longer than `shutdown_grace`.
 - **On start**: remove leftovers of a previous crash as `cleanup` does, but only those older than the longest
   `restore.timeout` of the docker targets plus 5 minutes: younger ones may belong to a `run` in progress. If

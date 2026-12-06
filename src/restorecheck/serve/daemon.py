@@ -128,6 +128,9 @@ class Daemon:
             self._job, self.config.serve.max_concurrent, on_finished=self.wakeup.wake
         )
         self.port: int | None = None
+        # Runs whose containers the shutdown removed; written by the main thread before the
+        # removal, read by workers once their restore fails.
+        self._aborted: set[str] = set()
         # Written by signal handlers: plain assignments, read by the main loop.
         self._stop_requests = 0
         self._stop_reason = ""
@@ -220,6 +223,7 @@ class Daemon:
             return
         run_ids = self.dispatcher.active_run_ids()
         _log.warning("removing the containers of unfinished restores", run_ids=run_ids)
+        self._aborted.update(run_ids)
         self._remove_runs(run_ids)
         if not self._wait_idle(ABORT_WAIT, interruptible=False):
             _log.error("exiting with runs unfinished", run_ids=self.dispatcher.active_run_ids())
@@ -242,10 +246,19 @@ class Daemon:
         # Outputs follow the configuration of the moment the run started, even across a reload.
         config = self.config
         result = self._execute(target, run_id)
+        if run_id in self._aborted:
+            # Neither a passed nor a failed verification: nothing to record, export or notify.
+            _log.warning("restore stopped by the shutdown, no result", target=target.name)
+            return
         publish(config, result, metrics=self.metrics)
 
     def _verify(self, target: Target, run_id: str) -> RunResult:
-        runner = Runner(clock=self.clock, state=self.state, new_run_id=lambda: run_id)
+        runner = Runner(
+            clock=self.clock,
+            state=self.state,
+            new_run_id=lambda: run_id,
+            cancelled=lambda: run_id in self._aborted,
+        )
         return runner.run([target])
 
     # Reload --------------------------------------------------------------------------------------
