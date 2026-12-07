@@ -10,6 +10,8 @@ venv/
 # Build artifacts
 build/
 dist/
+# The documentation site built by mkdocs
+site/
 *.egg-info/
 
 # Tool caches and coverage

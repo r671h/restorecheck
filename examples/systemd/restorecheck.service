@@ -1,0 +1,21 @@
+# Runs one verification of every target in restorecheck.yaml; started by restorecheck.timer.
+[Unit]
+Description=Verify that the database backups can be restored
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# A user in the docker group; restorecheck starts its throwaway containers through the Docker API.
+User=restorecheck
+Group=restorecheck
+SupplementaryGroups=docker
+EnvironmentFile=-/etc/restorecheck/env
+ExecStart=/usr/local/bin/restorecheck run --config /etc/restorecheck/restorecheck.yaml
+# The state file and the report; downloads go to a private directory under /tmp.
+StateDirectory=restorecheck
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+TimeoutStartSec=2h

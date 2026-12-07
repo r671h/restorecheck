@@ -1,7 +1,7 @@
 # Development commands. CI runs the same targets, so a green `make check` locally means a green CI.
 
 .PHONY: install fmt lint typecheck test test-integration check image lint-docker test-rules e2e \
-	lint-chart e2e-kind
+	lint-chart e2e-kind docs docs-reference docs-serve
 
 install:
 	uv sync
@@ -24,6 +24,17 @@ test-integration:
 	uv run pytest -m integration
 
 check: lint typecheck test
+
+# The configuration reference is generated from the models; docs fails when it is out of date.
+docs-reference:
+	uv run python scripts/config_reference.py
+
+docs:
+	uv run python scripts/config_reference.py --check
+	uv run --group docs mkdocs build --strict
+
+docs-serve:
+	uv run --group docs mkdocs serve
 
 # The targets below need Docker. Tool images are pinned by digest, as in CI.
 IMAGE ?= restorecheck:dev

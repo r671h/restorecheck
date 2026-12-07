@@ -1,0 +1,11 @@
+[Unit]
+Description=Verify the database backups every day
+
+[Timer]
+# After the nightly backups; RandomizedDelaySec spreads hosts that share a backup bucket.
+OnCalendar=*-*-* 05:00:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

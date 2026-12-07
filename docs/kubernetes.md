@@ -1,9 +1,9 @@
 # restorecheck in Kubernetes
 
-The Helm chart in [`charts/restorecheck`](../charts/restorecheck) runs restorecheck without the Docker
+The Helm chart in [`charts/restorecheck`](https://github.com/r671h/restorecheck/tree/main/charts/restorecheck) runs restorecheck without the Docker
 socket: instead of starting a throwaway container, each run restores into a PostgreSQL **in its own pod**,
 with the `external` restore engine. This page explains how that pod is built and why. The chart's
-[README](../charts/restorecheck/README.md) lists every value.
+[README](https://github.com/r671h/restorecheck/blob/main/charts/restorecheck/README.md) lists every value.
 
 ## The pod of one run
 
@@ -87,5 +87,5 @@ CronJob pods end after each run, so their metrics would be gone before Prometheu
 replaces the group of the target without a time of last success unless restorecheck has its state file;
 give it a volume with `state.existingClaim` (one file per target, so runs of different targets never
 write the same file). `prometheusRule.enabled` installs the alert rules of the
-[monitoring bundle](../monitoring) for the Prometheus Operator, and `dashboard.enabled` a ConfigMap with the
+[monitoring bundle](https://github.com/r671h/restorecheck/tree/main/monitoring) for the Prometheus Operator, and `dashboard.enabled` a ConfigMap with the
 Grafana dashboard for the Grafana sidecar.

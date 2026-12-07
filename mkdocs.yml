@@ -1,0 +1,68 @@
+site_name: restorecheck
+site_description: Prove that database backups can be restored.
+site_url: https://r671h.github.io/restorecheck/
+repo_url: https://github.com/r671h/restorecheck
+repo_name: r671h/restorecheck
+edit_uri: edit/main/docs/
+copyright: Copyright 2026 Ruslan Hryshchenko · Apache License 2.0
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: index.md
+  - Quick start: quickstart.md
+  - Configuration: reference/configuration.md
+  - Deployment:
+      - systemd timer: deployment/systemd.md
+      - Docker Compose: deployment/compose.md
+      - Kubernetes and Helm: kubernetes.md
+      - GitHub Actions: deployment/github-actions.md
+  - Metrics and alerts: metrics.md
+  - Notifications: notifications.md
+  - Security model: security.md
+  - FAQ: faq.md
+  - Troubleshooting: troubleshooting.md
+  - Project:
+      - Specification: SPEC.md
+      - Roadmap: PLAN.md
+      - Releasing: releasing.md
+
+# Everything is in the navigation; anything else under docs/ is an asset (the report schema).
+not_in_nav: |
+  report.schema.json
+validation:
+  omitted_files: warn
+  absolute_links: info
+  unrecognized_links: warn
+  anchors: warn

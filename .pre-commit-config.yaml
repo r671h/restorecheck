@@ -10,9 +10,9 @@ repos:
       - id: mixed-line-ending
         args: [--fix=lf]
       - id: check-yaml
-        # Kubernetes manifests hold several documents. Helm templates are YAML only after
-        # rendering; make lint-chart checks them.
-        args: [--allow-multiple-documents]
+        # Kubernetes manifests hold several documents; mkdocs.yml uses Python tags, so only the
+        # syntax is checked. Helm templates are YAML only after rendering; make lint-chart checks them.
+        args: [--allow-multiple-documents, --unsafe]
         exclude: ^charts/[^/]+/templates/
       - id: check-toml
       - id: check-merge-conflict
