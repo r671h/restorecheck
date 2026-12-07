@@ -56,11 +56,11 @@ Each phase has a prompt in `prompts/`. Tick a box only when its code, tests and 
 - [x] `helm lint`, chart-testing and a kind end-to-end job in CI
 
 ## Phase 10: release pipeline (prompt 10)
-- [ ] release-please (Conventional Commits → version, changelog, GitHub release)
-- [ ] multi-arch image to GHCR, Trivy scan (fail on HIGH/CRITICAL with a fix), SBOM, cosign signing
-- [ ] PyPI publishing with trusted publishing (no token)
-- [ ] Helm chart to GHCR as OCI
-- [ ] Dependabot (pip/uv, GitHub Actions, Docker)
+- [x] release-please (Conventional Commits → version, changelog, GitHub release)
+- [x] multi-arch image to GHCR, Trivy scan (fail on HIGH/CRITICAL with a fix), SBOM, cosign signing
+- [x] PyPI publishing with trusted publishing (no token)
+- [x] Helm chart to GHCR as OCI
+- [x] Dependabot (pip/uv, GitHub Actions, Docker)
 
 ## Phase 11: documentation and launch (prompt 11)
 - [ ] MkDocs Material site on GitHub Pages, config reference generated from the models

@@ -391,6 +391,12 @@ answer (4xx is not retried). A notification failure is logged without the URL an
   - Optional PrometheusRule (the alerts of `monitoring/`), Grafana dashboard ConfigMap for the Grafana
     sidecar, a PersistentVolumeClaim for the state files; `values.schema.json`, NOTES and a README from
     helm-docs.
+- **Releases** ([`docs/releasing.md`](releasing.md)): release-please turns Conventional Commits into a release
+  pull request (version in `pyproject.toml`, `uv.lock` and `Chart.yaml`, `CHANGELOG.md`); merging it publishes
+  the image (`X.Y.Z`, `X.Y`, `latest`; Trivy gate on fixable HIGH/CRITICAL, cosign signature, provenance and
+  SPDX SBOM attestations), the PyPI package (trusted publishing) and the chart (`oci://ghcr.io/<owner>/charts`,
+  signed). A pre-release tag `vX.Y.Z-rc.N` publishes a release candidate without PyPI. Dependabot updates
+  dependencies, base image and actions weekly; the latest image is scanned weekly.
 - **Examples**: Docker Compose demo in `examples/compose` (PostgreSQL + a backup job + restorecheck serve +
   Prometheus + Alertmanager + Grafana, with a script that breaks a backup), systemd timer, Kubernetes (kind)
   demo, GitHub Actions usage.
