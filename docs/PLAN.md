@@ -63,8 +63,8 @@ Each phase has a prompt in `prompts/`. Tick a box only when its code, tests and 
 - [x] Dependabot (pip/uv, GitHub Actions, Docker)
 
 ## Phase 11: documentation and launch (prompt 11)
-- [ ] MkDocs Material site on GitHub Pages, config reference generated from the models
-- [ ] README: problem, 5-minute quick start, demo GIF, architecture diagram, comparison with alternatives
+- [x] MkDocs Material site on GitHub Pages, config reference generated from the models
+- [x] README: problem, 5-minute quick start, demo GIF, architecture diagram, comparison with alternatives
 - [ ] v0.1.0 released
 
 ## Later

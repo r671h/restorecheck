@@ -48,15 +48,41 @@ These live outside the repository and are set once by the owner:
 - **PyPI trusted publisher**: on pypi.org, add a pending publisher (before the first upload) or a publisher of
   the `restorecheck` project: owner `r671h`, repository `restorecheck`, workflow `release.yml`, environment
   `pypi`. Optionally protect the `pypi` environment (Settings → Environments) with required reviewers.
-- **Public packages**: after the first push, open the `restorecheck` image and the `charts/restorecheck`
-  package on GitHub (Packages), set their visibility to public and connect them to the repository, so that
-  anyone can pull them and the image page shows the README.
+- **Documentation site**: Settings → Pages → Build and deployment → Source: "GitHub Actions"; until then the
+  docs workflow builds the site without publishing it.
+- **Public packages**: the image and the chart that the release workflow pushes from this public repository
+  are public; check once on GitHub (Packages) that both are public and connected to the repository.
 - **Branch protection** (recommended): require pull requests and the CI checks on `main`.
+
+## Release checklist
+
+Before merging a release pull request:
+
+1. CI, Docs and the last Release run on `main` are green; `make check`, `make test-integration`, `make e2e`,
+   `make lint-chart` and `make docs` pass locally.
+2. The pull request's changelog reads well: every entry is a Conventional Commit that a user understands.
+3. For a minor or major release, a release candidate went through the whole pipeline: tag `vX.Y.Z-rc.N`,
+   then check what it published:
+
+    ```sh
+    cosign verify ghcr.io/r671h/restorecheck:X.Y.Z-rc.N --certificate-identity-regexp '...' \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com    # and the chart
+    gh attestation verify oci://ghcr.io/r671h/restorecheck:X.Y.Z-rc.N --repo r671h/restorecheck
+    docker run --rm --read-only ghcr.io/r671h/restorecheck:X.Y.Z-rc.N version
+    helm template rc oci://ghcr.io/r671h/charts/restorecheck --version X.Y.Z-rc.N -f values.yaml
+    uvx --from <wheel from the pre-release> restorecheck version
+    ```
+
+4. The one-time settings above are in place (PyPI publishing fails without the trusted publisher).
+
+After the release: the image, the PyPI package and the chart carry the new version, and the README badges
+show it.
 
 ## Weekly scan
 
-[`image-scan.yml`](https://github.com/r671h/restorecheck/blob/main/.github/workflows/image-scan.yml) scans `ghcr.io/r671h/restorecheck:latest` with Trivy
-every Monday and reports to the repository's code scanning alerts: a vulnerability found after a release is
+[`image-scan.yml`](https://github.com/r671h/restorecheck/blob/main/.github/workflows/image-scan.yml) scans
+`ghcr.io/r671h/restorecheck:latest` with Trivy every Monday and reports to the repository's code scanning
+alerts: a vulnerability found after a release is
 fixed by the next one. Dependabot proposes updates of the Python dependencies, the base image, the GitHub
 Actions and the demo's images every week; updates of what ships are `fix(deps):` commits, so they lead to a
 patch release.
