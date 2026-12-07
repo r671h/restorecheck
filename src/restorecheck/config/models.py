@@ -37,7 +37,7 @@ _MIN_TOKEN_LENGTH: Final = 16
 
 
 class _Model(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, use_attribute_docstrings=True)
 
     @model_validator(mode="before")
     @classmethod
@@ -158,9 +158,13 @@ class LocalSource(_Model):
     """Backups in a local directory; the newest file matching ``pattern`` is used."""
 
     type: Literal["local"]
+    """Source type."""
     path: Annotated[str, AfterValidator(_not_blank)]
+    """Directory that holds the backups; subdirectories are not searched."""
     pattern: Annotated[str, AfterValidator(_not_blank), AfterValidator(_glob_in_directory)]
+    """Glob for the backup file names, e.g. `shop-*.dump`; the newest match is verified."""
     in_place: bool = False
+    """Read the backup where it is instead of copying it into the private run directory first."""
 
 
 class S3Source(_Model):
@@ -168,14 +172,23 @@ class S3Source(_Model):
     ``pattern``."""
 
     type: Literal["s3"]
+    """Source type."""
     bucket: BucketName
+    """Bucket name."""
     prefix: str = ""
+    """Key prefix to search under, e.g. `shop/`."""
     pattern: Text
+    """Glob for the keys relative to `prefix`, e.g. `shop-*.dump`; the newest match is verified."""
     endpoint_url: HttpUrl | None = None
+    """Endpoint of an S3-compatible service (MinIO, Hetzner, Wasabi), with path-style addressing."""
     region: Text | None = None
+    """Region of the bucket."""
     access_key_id: Secret | None = None
+    """Access key; without it the standard AWS credential chain is used."""
     secret_access_key: Secret | None = None
+    """Secret key, together with `access_key_id`."""
     session_token: Secret | None = None
+    """Session token of temporary credentials."""
 
     @model_validator(mode="after")
     def _credentials_complete(self) -> Self:
@@ -214,28 +227,44 @@ class DockerRestore(_Model):
     """Restore into a throwaway container started by the tool."""
 
     engine: Literal["docker"] = "docker"
+    """Restore engine: a throwaway container started through the Docker API."""
     postgres_image: ImageReference = "postgres:17-alpine"
+    """PostgreSQL image; at least the major version of the pg_dump that wrote the backup."""
     timeout: Duration = timedelta(minutes=30)
+    """Time for the whole target: download, image pull, restore and checks."""
     memory_limit: ByteSize = 1024**3
+    """Memory limit of the container; the tmpfs data directory counts against it."""
     cpus: float = Field(default=1.0, gt=0)
+    """CPU limit of the container."""
     database: Identifier = "restorecheck"
+    """Database the backup is restored into."""
     roles: tuple[Identifier, ...] = ()
+    """Roles created (NOLOGIN) before the restore, so that ownership and grants restore."""
     # Ownership is restored by default: the configured roles exist before the restore, and a
     # missing role only produces a warning.
     no_owner: bool = False
+    """Skip restoring object ownership."""
     tmpfs: bool = True
+    """Keep the data directory in memory; false uses a labelled volume."""
 
 
 class ExternalRestore(_Model):
     """Restore into a database provided by the user, e.g. a sidecar in the same pod."""
 
     engine: Literal["external"]
+    """Restore engine: a PostgreSQL provided by the user, such as a sidecar in the same pod."""
     dsn: Secret
+    """Connection string or URI of the database to restore into; it must name the database."""
     timeout: Duration = timedelta(minutes=30)
+    """Time for the whole target: download, restore and checks."""
     roles: tuple[Identifier, ...] = ()
+    """Roles created (NOLOGIN) on the server before the restore."""
     no_owner: bool = False
+    """Skip restoring object ownership."""
     allow_non_empty: bool = False
+    """Restore into a database that already holds objects."""
     recreate_database: bool = False
+    """Drop and create the database before the run and drop it afterwards."""
 
     @model_validator(mode="after")
     def _safe_database(self) -> Self:
@@ -275,30 +304,45 @@ Restore = Annotated[
 
 class TableAssertion(_Model):
     min_rows: int = Field(ge=0)
+    """Minimum number of rows."""
     estimate: bool = False
+    """Use the planner's estimate after ANALYZE instead of an exact count(*), for big tables."""
 
 
 class FreshnessAssertion(_Model):
     table: TableName
+    """Table, optionally with its schema."""
     column: Identifier
+    """Timestamp or date column whose newest value is checked."""
     max_age: Duration
+    """Maximum age of the newest value, e.g. `48h`."""
 
 
 class SqlAssertion(_Model):
     name: Text
+    """Name in reports and metrics; unique per target."""
     query: Text
+    """Query returning one value: true or a number above 0 passes."""
 
 
 class Assertions(_Model):
     max_backup_age: Duration | None = None
+    """Maximum age of the newest backup, e.g. `26h`."""
     min_backup_size: ByteSize | None = None
+    """Minimum size of the backup, e.g. `10MB`."""
     max_size_drop_percent: float | None = Field(default=None, ge=0, le=100)
+    """Maximum shrinkage, in percent, against the last successful backup; needs `state`."""
     min_tables: int | None = Field(default=None, ge=0)
+    """Minimum number of user tables."""
     tables: dict[TableName, TableAssertion] = Field(default_factory=dict)
+    """Minimum row counts per table."""
     freshness: tuple[FreshnessAssertion, ...] = ()
+    """Columns whose newest value must be recent."""
     sql: tuple[SqlAssertion, ...] = ()
+    """Custom checks as SQL queries."""
     # Limit for every query a check runs against the restored database.
     statement_timeout: Duration = timedelta(minutes=5)
+    """Time limit of every query a check runs."""
 
     @field_validator("sql")
     @classmethod
@@ -331,11 +375,17 @@ class Assertions(_Model):
 
 class Target(_Model):
     name: TargetName
+    """Name in reports, metrics and notifications: lowercase letters, digits and '-'."""
     schedule: CronExpression | None = None
+    """Cron expression for `serve`, in the time zone of TZ; `run` ignores it."""
     source: Source
+    """Where the backups are."""
     format: BackupFormat = "auto"
+    """Backup format; `auto` detects it from the file's first bytes."""
     restore: Restore = Field(default_factory=DockerRestore)
+    """How the backup is restored."""
     assertions: Assertions = Field(default_factory=Assertions)
+    """Checks on the backup and on the restored database."""
 
 
 class TargetDefaults(_Model):
@@ -346,10 +396,15 @@ class TargetDefaults(_Model):
     """
 
     schedule: CronExpression | None = None
+    """Schedule of every target that sets none."""
     source: dict[str, object] | None = None
+    """Source settings merged into every target."""
     format: BackupFormat | None = None
+    """Backup format of every target that sets none."""
     restore: dict[str, object] | None = None
+    """Restore settings merged into every target."""
     assertions: Assertions | None = None
+    """Checks merged into every target."""
 
 
 # Outputs (SPEC §8) -------------------------------------------------------------------------------
@@ -357,38 +412,52 @@ class TargetDefaults(_Model):
 
 class TelegramNotification(_Model):
     bot_token: Secret
+    """Token of the Telegram bot."""
     chat_id: Annotated[Text, BeforeValidator(_number_as_text)]
+    """Chat, group or channel id the bot posts to."""
 
 
 class SlackNotification(_Model):
     webhook_url: SecretHttpUrl
+    """Incoming webhook URL of the Slack channel."""
 
 
 class WebhookNotification(_Model):
     url: SecretHttpUrl
+    """URL the JSON report is POSTed to."""
     secret: Secret | None = None
+    """Key of the X-Restorecheck-Signature header, an HMAC-SHA256 of the body."""
 
 
 class Notifications(_Model):
     on: Literal["failure", "always", "change"] = "failure"
+    """When to notify: targets that did not pass, every target, or targets whose status changed."""
     telegram: TelegramNotification | None = None
+    """Telegram channel."""
     slack: SlackNotification | None = None
+    """Slack channel."""
     webhook: WebhookNotification | None = None
+    """Generic webhook."""
 
 
 class Metrics(_Model):
     # serve usually runs in a container, where Prometheus reaches it from outside.
     listen: Annotated[str, AfterValidator(_listen_address)] = "0.0.0.0:9187"
+    """Address of /metrics, /healthz and /readyz in `serve`."""
     textfile: Text | None = None
+    """node_exporter textfile written after every run."""
     pushgateway: SecretHttpUrl | None = None
+    """Pushgateway URL pushed to after every run; credentials in the URL become a Basic header."""
 
 
 class State(_Model):
     path: Text
+    """State file: last results per target, for size drops, change notifications, last success."""
 
 
 class Report(_Model):
     json_path: Text
+    """JSON report written after every run."""
 
 
 # Daemon mode (SPEC §9) ---------------------------------------------------------------------------
@@ -396,12 +465,16 @@ class Report(_Model):
 
 class Serve(_Model):
     max_concurrent: int = Field(default=1, ge=1)
+    """Restores that `serve` runs at the same time."""
     shutdown_grace: Duration = timedelta(minutes=5)
+    """How long SIGTERM waits for running restores."""
 
 
 class Api(_Model):
     enable_trigger: bool = False
+    """Enable POST /run/{target} in `serve`."""
     token: Secret | None = None
+    """Bearer token of the trigger, at least 16 characters."""
 
     @model_validator(mode="after")
     def _token_when_enabled(self) -> Self:
@@ -422,16 +495,25 @@ class RestorecheckConfig(_Model):
     model_config = ConfigDict(title="restorecheck configuration")
 
     version: Literal[1]
+    """Format version of the file."""
     defaults: TargetDefaults = Field(default_factory=TargetDefaults)
+    """Settings merged into every target."""
     # The minimum is checked in the validator below: pydantic's own min_length counts only the
     # targets that validated, which reports "no targets" when every target has an error.
     targets: tuple[Target, ...] = Field(json_schema_extra={"minItems": 1})
+    """Databases whose backups are verified."""
     notifications: Notifications = Field(default_factory=Notifications)
+    """Where results are sent."""
     metrics: Metrics = Field(default_factory=Metrics)
+    """Prometheus metrics."""
     state: State | None = None
+    """State file."""
     report: Report | None = None
+    """JSON report file."""
     serve: Serve = Field(default_factory=Serve)
+    """Daemon mode."""
     api: Api = Field(default_factory=Api)
+    """HTTP trigger of `serve`."""
 
     @field_validator("targets")
     @classmethod
