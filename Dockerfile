@@ -38,12 +38,17 @@ FROM ${PYTHON_IMAGE} AS runtime
 ARG POSTGRES_MAJOR=19
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 COPY docker/pgdg.asc /usr/share/keyrings/pgdg.asc
+# The upgrade applies Debian security fixes released after the base image was built, which the
+# release's vulnerability scan would otherwise reject. pip is removed: nothing installs packages at
+# run time, and its vendored libraries only add vulnerabilities to the image.
 RUN . /etc/os-release \
  && printf 'Types: deb\nURIs: https://apt.postgresql.org/pub/repos/apt\nSuites: %s-pgdg\nComponents: main\nSigned-By: /usr/share/keyrings/pgdg.asc\n' \
       "${VERSION_CODENAME}" > /etc/apt/sources.list.d/pgdg.sources \
  && apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends "postgresql-client-${POSTGRES_MAJOR}" tini \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m pip uninstall --yes --quiet pip
 
 # /var/lib/restorecheck is meant for a volume with the state file and the report; a named volume
 # takes over the owner of this directory when it is first mounted.
