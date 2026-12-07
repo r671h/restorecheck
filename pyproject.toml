@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "restorecheck"
-version = "0.0.0"
+version = "0.1.0"
 description = "Prove that database backups can be restored: restore the latest backup into a throwaway PostgreSQL, check it and report."
 readme = "README.md"
 requires-python = ">=3.12"
