@@ -1,0 +1,53 @@
+name: Bug report
+description: restorecheck does something wrong or fails unexpectedly
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Thanks for the report. Please remove passwords, tokens, hostnames and any restored data from what
+        you paste. Security problems go to the private vulnerability report (Security tab), not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The table or JSON report and the log (`--log-level debug`), redacted.
+      render: text
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: The relevant part of restorecheck.yaml, with secrets as `${VAR}`.
+      render: yaml
+  - type: input
+    id: version
+    attributes:
+      label: restorecheck version
+      placeholder: restorecheck version, image tag or chart version
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: How it runs
+      options:
+        - restorecheck run on a host
+        - restorecheck serve in a container
+        - Docker Compose
+        - Kubernetes (Helm chart)
+        - CI
+        - other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: OS, Docker version, PostgreSQL version of the backup and of the restore image

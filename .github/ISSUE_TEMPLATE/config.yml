@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/r671h/restorecheck/security/advisories/new
+    about: Report vulnerabilities privately, never in a public issue.
+  - name: Documentation
+    url: https://r671h.github.io/restorecheck/
+    about: Configuration reference, deployment guides, troubleshooting.
