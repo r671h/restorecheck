@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Ruslan Hryshchenko" }]
 keywords = ["backup", "restore", "verification", "postgresql", "pg_dump", "prometheus", "disaster-recovery"]
 classifiers = [
-  "Development Status :: 2 - Pre-Alpha",
+  "Development Status :: 3 - Alpha",
   "Environment :: Console",
   "Intended Audience :: System Administrators",
   "Programming Language :: Python :: 3",
@@ -41,6 +41,8 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/r671h/restorecheck"
+Documentation = "https://r671h.github.io/restorecheck/"
+Changelog = "https://github.com/r671h/restorecheck/blob/main/CHANGELOG.md"
 Repository = "https://github.com/r671h/restorecheck"
 Issues = "https://github.com/r671h/restorecheck/issues"
 
