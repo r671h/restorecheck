@@ -268,6 +268,12 @@ jobs:
           helm push "dist/restorecheck-${VERSION}.tgz" "oci://${CHARTS}" 2>&1 | tee push.log
           digest=$(grep -o 'sha256:[0-9a-f]\{64\}' push.log | head -n 1)
           echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+      # cosign reads the Docker credentials, not Helm's, when it pushes the signature.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign
         env:
